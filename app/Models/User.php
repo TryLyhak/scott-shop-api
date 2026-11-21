@@ -1,0 +1,67 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Notifications\Notifiable;
+use Laravel\Sanctum\HasApiTokens;
+
+class User extends Authenticatable
+{
+    use HasApiTokens, HasFactory, Notifiable;
+
+    // Columns we are allowed to fill with create() / update()
+    protected $fillable = [
+        'name',
+        'email',
+        'phone',
+        'avatar',
+        'language',
+        'is_active',
+        'password',
+    ];
+
+    // Columns that must never appear in JSON responses
+    protected $hidden = [
+        'password',
+        'remember_token',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'email_verified_at' => 'datetime',
+            'password'          => 'hashed',  // hashes the password automatically
+            'is_active'         => 'boolean',
+        ];
+    }
+
+    // A user can have many roles (uses the role_user table)
+    public function roles(): BelongsToMany
+    {
+        return $this->belongsToMany(Role::class);
+    }
+
+    // A user can save many delivery addresses
+    public function addresses(): HasMany
+    {
+        return $this->hasMany(Address::class);
+    }
+
+    // Does this user have a role with this name? e.g. $user->hasRole('super_admin')
+    public function hasRole(string $roleName): bool
+    {
+        return $this->roles()->where('name', $roleName)->exists();
+    }
+
+    // Does any of this user's roles give this permission?
+    public function hasPermission(string $permissionName): bool
+    {
+        return $this->roles()
+            ->whereHas('permissions', fn($query) => $query->where('name', $permissionName))
+            ->exists();
+    }
+}
