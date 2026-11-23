@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class Product extends Model
+{
+    // Columns we are allowed to fill with create() / update()
+    protected $fillable = [
+        'category_id',
+        'name',
+        'name_km',
+        'slug',
+        'description',
+        'description_km',
+        'brand',
+        'price',
+        'sale_price',
+        'sku',
+        'stock_quantity',
+        'low_stock_threshold',
+        'has_variants',
+        'is_featured',
+        'status',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'price'        => 'decimal:2',  // always 2 decimals, e.g. "19.90"
+            'sale_price'   => 'decimal:2',
+            'has_variants' => 'boolean',
+            'is_featured'  => 'boolean',
+        ];
+    }
+
+    // The category this product belongs to
+    public function category(): BelongsTo
+    {
+        return $this->belongsTo(Category::class);
+    }
+
+    // Shortcut: Product::active()->get() returns only products visible in the shop
+    public function scopeActive(Builder $query): Builder
+    {
+        return $query->where('status', 'active');
+    }
+    // All images of this product, in gallery order
+    public function images(): HasMany
+    {
+        return $this->hasMany(ProductImage::class)->orderBy('sort_order');
+    }
+}
+
