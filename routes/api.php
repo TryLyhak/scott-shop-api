@@ -4,6 +4,8 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\ProductController;
+use App\Http\Controllers\Api\V1\Admin\ProductController as AdminProductController;
+use App\Http\Controllers\Api\V1\Admin\ProductImageController;
 
 // All our API routes will live under /api/v1/...
 Route::prefix('v1')->group(function () {
@@ -34,4 +36,29 @@ Route::prefix('v1')->group(function () {
     Route::get('/products', [ProductController::class, 'index']);
 
     Route::get('/products/{slug}', [ProductController::class, 'show']);
+
+    // TEMPORARY TEST: remove after checking the three results
+    // Route::get('/admin/test', function () {
+    //     return response()->json(['message' => 'You have the products.create permission']);
+    // })->middleware(['auth:sanctum', 'permission:products.create']);
+
+    // Admin routes: login required, then a specific permission per route
+    Route::prefix('admin')->middleware('auth:sanctum')->group(function () {
+        Route::get('/products', [AdminProductController::class, 'index'])
+            ->middleware('permission:products.view');
+        Route::get('/products/{product}', [AdminProductController::class, 'show'])
+            ->middleware('permission:products.view');
+        Route::post('/products', [AdminProductController::class, 'store'])
+            ->middleware('permission:products.create');
+        Route::patch('/products/{product}', [AdminProductController::class, 'update'])
+            ->middleware('permission:products.update');
+        Route::delete('/products/{product}', [AdminProductController::class, 'destroy'])
+            ->middleware('permission:products.delete');
+        Route::post('/products/{product}/images', [ProductImageController::class, 'store'])
+            ->middleware('permission:products.update');
+        Route::patch('/products/{product}/images/{image}/main', [ProductImageController::class, 'setMain'])
+            ->middleware('permission:products.update');
+        Route::delete('/products/{product}/images/{image}', [ProductImageController::class, 'destroy'])
+            ->middleware('permission:products.update');
+    });
 });

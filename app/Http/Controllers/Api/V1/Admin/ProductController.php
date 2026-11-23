@@ -1,0 +1,138 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\StoreProductRequest;
+use App\Http\Resources\Admin\AdminProductResource;
+use App\Http\Requests\Admin\UpdateProductRequest;
+use App\Http\Requests\Admin\AdminProductIndexRequest;
+use App\Models\Product;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Str;
+
+class ProductController extends Controller
+{
+    // GET /api/v1/admin/products  (needs the products.view permission)
+    public function index(AdminProductIndexRequest $request): AnonymousResourceCollection
+    {
+        $filters = $request->validated();
+
+        // Unlike the public list, this includes drafts and archived products
+        $query = Product::query()->with('category');
+
+        if (! empty($filters['search'])) {
+            $search = $filters['search'];
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                    ->orWhere('sku', 'like', "%{$search}%")
+                    ->orWhere('brand', 'like', "%{$search}%");
+            });
+        }
+
+        if (! empty($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+
+        if (! empty($filters['category_id'])) {
+            $query->where('category_id', $filters['category_id']);
+        }
+
+        // Low stock: stock is at or below the product's own warning threshold
+        if (! empty($filters['low_stock'])) {
+            $query->whereColumn('stock_quantity', '<=', 'low_stock_threshold');
+        }
+
+        match ($filters['sort'] ?? 'newest') {
+            'oldest'    => $query->orderBy('created_at')->orderBy('id'),
+            'name'      => $query->orderBy('name'),
+            'stock_asc' => $query->orderBy('stock_quantity')->orderBy('id'),
+            default     => $query->orderByDesc('created_at')->orderByDesc('id'),
+        };
+
+        $products = $query->paginate($filters['per_page'] ?? 15)->withQueryString();
+
+        return AdminProductResource::collection($products);
+    }
+
+    // GET /api/v1/admin/products/{product}  (needs the products.view permission)
+    public function show(Product $product): AdminProductResource
+    {
+        return new AdminProductResource($product->load('category'));
+    }
+    // POST /api/v1/admin/products  (needs the products.create permission)
+    public function store(StoreProductRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+
+        // Build the slug from the name when staff did not type one
+        $data['slug'] = $this->makeUniqueSlug($data['slug'] ?? $data['name']);
+
+        // New products start as drafts unless staff choose another status
+        $data['status'] = $data['status'] ?? 'draft';
+
+        $product = Product::create($data);
+
+        return response()->json([
+            'message' => 'Product created successfully',
+            'data'    => new AdminProductResource($product->load('category')),
+        ], 201);
+    }
+
+    // PATCH /api/v1/admin/products/{product}  (needs the products.update permission)
+    public function update(UpdateProductRequest $request, Product $product): JsonResponse
+    {
+        // validated() holds only the fields that were sent and passed the rules
+        $product->update($request->validated());
+
+        return response()->json([
+            'message' => 'Product updated successfully',
+            'data'    => new AdminProductResource($product->load('category')),
+        ]);
+    }
+
+    // DELETE /api/v1/admin/products/{product}  (needs the products.delete permission)
+    public function destroy(Product $product): JsonResponse
+    {
+        // Remember the image files first, because the rows disappear with the product
+        $imagePaths = $product->images()->pluck('path');
+
+        try {
+            $product->delete();
+        } catch (QueryException $e) {
+            // 23000 = a foreign key blocks the delete (for example, the product is in an order)
+            if ($e->getCode() === '23000') {
+                return response()->json([
+                    'message' => 'This product cannot be deleted because it is used in other records. Archive it instead.',
+                ], 409);
+            }
+
+            throw $e;
+        }
+
+        // Delete the files only after the database delete succeeded
+        foreach ($imagePaths as $path) {
+            Storage::disk('public')->delete($path);
+        }
+
+        return response()->json(['message' => 'Product deleted successfully']);
+    }
+
+    // "Silver Chain" becomes "silver-chain". If it exists, we try silver-chain-2, -3, ...
+    private function makeUniqueSlug(string $source): string
+    {
+        $base = Str::slug($source) ?: 'product';
+        $slug = $base;
+        $counter = 2;
+
+        while (Product::where('slug', $slug)->exists()) {
+            $slug = $base . '-' . $counter;
+            $counter++;
+        }
+
+        return $slug;
+    }
+}
