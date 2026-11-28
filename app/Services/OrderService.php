@@ -1,0 +1,197 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Order;
+use App\Models\Product;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class OrderService
+{
+    // Which status an order may move to from each status
+    public const TRANSITIONS = [
+        'pending'       => ['confirmed', 'cancelled'],
+        'confirmed'     => ['processing', 'cancelled'],
+        'processing'    => ['ready_to_ship', 'cancelled'],
+        'ready_to_ship' => ['shipped', 'cancelled'],
+        'shipped'       => ['delivered', 'returned'],  // returned = a failed delivery
+        'delivered'     => ['returned'],
+        'cancelled'     => [],
+        'returned'      => [],
+    ];
+
+    // A customer cancels their own order. Only a pending, unpaid order can be cancelled.
+    public function cancelByCustomer(User $user, int $orderId): Order
+    {
+        return DB::transaction(function () use ($user, $orderId) {
+            // Lock this order row, so a change by staff at the same moment must wait.
+            // Only the customer's own orders are found: anyone else's gives a 404.
+            $order = Order::where('user_id', $user->id)->lockForUpdate()->findOrFail($orderId);
+
+            if ($order->status !== 'pending') {
+                throw ValidationException::withMessages([
+                    'order' => ['This order can no longer be cancelled online. Please contact us.'],
+                ]);
+            }
+
+            if ($order->payment_status !== 'pending') {
+                throw ValidationException::withMessages([
+                    'order' => ['This order has a payment and must be cancelled by our staff. Please contact us.'],
+                ]);
+            }
+
+            $this->cancelLocked($order, 'Cancelled by the customer', null);
+
+            return $order->load(['items', 'statusHistories', 'payments']);
+        });
+    }
+
+    // Staff move an order to a new status
+    public function changeStatus(User $staff, int $orderId, string $newStatus, ?string $note): Order
+    {
+        return DB::transaction(function () use ($staff, $orderId, $newStatus, $note) {
+            $order = Order::lockForUpdate()->findOrFail($orderId);
+
+            $allowed = self::TRANSITIONS[$order->status] ?? [];
+
+            if (! in_array($newStatus, $allowed, true)) {
+                throw ValidationException::withMessages([
+                    'status' => ["An order that is {$order->status} cannot change to {$newStatus}."],
+                ]);
+            }
+
+            if ($newStatus === 'cancelled') {
+                // A paid order needs a refund first (refunds are built in a later step)
+                if ($order->payment_status === 'paid') {
+                    throw ValidationException::withMessages([
+                        'status' => ['This order has been paid. Refund the payment before cancelling it.'],
+                    ]);
+                }
+
+                $this->cancelLocked($order, $note ?: 'Cancelled by staff', $staff->id);
+
+                return $this->withDetails($order);
+            }
+
+            $from = $order->status;
+            $order->update(['status' => $newStatus]);
+
+            $order->statusHistories()->create([
+                'from_status' => $from,
+                'to_status'   => $newStatus,
+                'note'        => $note,
+                'changed_by'  => $staff->id,
+            ]);
+
+            return $this->withDetails($order);
+        });
+    }
+
+    // Staff record the cash collected on delivery
+    public function recordCodPayment(User $staff, int $orderId, float $amount, ?string $note): Order
+    {
+        return DB::transaction(function () use ($staff, $orderId, $amount, $note) {
+            $order = Order::lockForUpdate()->findOrFail($orderId);
+
+            if ($order->payment_method !== 'cod') {
+                throw ValidationException::withMessages([
+                    'order' => ['This order is not a Cash on Delivery order.'],
+                ]);
+            }
+
+            if ($order->payment_status === 'paid') {
+                throw ValidationException::withMessages([
+                    'order' => ['The payment for this order was already recorded.'],
+                ]);
+            }
+
+            if ($order->payment_status !== 'pending') {
+                throw ValidationException::withMessages([
+                    'order' => ["A {$order->payment_status} payment cannot be recorded."],
+                ]);
+            }
+
+            // Cash is collected when the order arrives, so the order must be on its way
+            if (! in_array($order->status, ['shipped', 'delivered'], true)) {
+                throw ValidationException::withMessages([
+                    'order' => ['Cash can only be recorded after the order has been shipped.'],
+                ]);
+            }
+
+            // The amount is compared in whole cents. It must be exactly the order total.
+            if ((int) round($amount * 100) !== (int) round((float) $order->total * 100)) {
+                throw ValidationException::withMessages([
+                    'amount' => ['The amount must be exactly the order total: ' . number_format((float) $order->total, 2) . '.'],
+                ]);
+            }
+
+            $payment = $order->payments()
+                ->where('method', 'cod')
+                ->where('status', 'pending')
+                ->lockForUpdate()
+                ->first();
+
+            $values = [
+                'status'       => 'paid',
+                'paid_at'      => now(),
+                'confirmed_by' => $staff->id,
+                'note'         => $note,
+            ];
+
+            if ($payment) {
+                $payment->update($values);
+            } else {
+                $order->payments()->create($values + [
+                    'method' => 'cod',
+                    'amount' => $order->total,
+                ]);
+            }
+
+            $order->update(['payment_status' => 'paid']);
+
+            return $this->withDetails($order);
+        });
+    }
+
+    // Cancels an order that is already locked: puts the stock back and closes its payments
+    private function cancelLocked(Order $order, string $note, ?int $changedBy): void
+    {
+        $from = $order->status;
+
+        // Lock the product rows in id order, which avoids deadlocks
+        $items = $order->items()->get();
+        $products = Product::whereIn('id', $items->pluck('product_id'))
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('id');
+
+        foreach ($items as $item) {
+            $products->get($item->product_id)?->increment('stock_quantity', $item->quantity);
+        }
+
+        $order->update([
+            'status'         => 'cancelled',
+            'payment_status' => 'cancelled',
+        ]);
+
+        $order->payments()
+            ->whereIn('status', ['pending', 'processing'])
+            ->update(['status' => 'cancelled']);
+
+        $order->statusHistories()->create([
+            'from_status' => $from,
+            'to_status'   => 'cancelled',
+            'note'        => $note,
+            'changed_by'  => $changedBy,
+        ]);
+    }
+
+    // Everything the admin screens need to show one order
+    private function withDetails(Order $order): Order
+    {
+        return $order->load(['user', 'items', 'statusHistories.changedBy', 'payments.confirmedBy']);
+    }
+}

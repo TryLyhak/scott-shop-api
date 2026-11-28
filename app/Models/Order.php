@@ -1,0 +1,95 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
+
+class Order extends Model
+{
+    // The allowed values, kept in one place
+    public const STATUSES = [
+        'pending',
+        'confirmed',
+        'processing',
+        'ready_to_ship',
+        'shipped',
+        'delivered',
+        'cancelled',
+        'returned',
+    ];
+
+    public const PAYMENT_STATUSES = [
+        'pending',
+        'processing',
+        'paid',
+        'failed',
+        'cancelled',
+        'refunded',
+    ];
+
+    public const PAYMENT_METHODS = ['cod', 'khqr', 'aba', 'acleda'];
+
+    protected $fillable = [
+        'order_number',
+        'user_id',
+        'status',
+        'payment_method',
+        'payment_status',
+        'subtotal',
+        'delivery_fee',
+        'discount_total',
+        'total',
+        'shipping_name',
+        'shipping_phone',
+        'shipping_province',
+        'shipping_district',
+        'shipping_address_line',
+        'delivery_zone',
+        'customer_note',
+        'idempotency_key',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'subtotal'       => 'decimal:2',
+            'delivery_fee'   => 'decimal:2',
+            'discount_total' => 'decimal:2',
+            'total'          => 'decimal:2',
+        ];
+    }
+
+    // A unique, readable number such as SS-20261128-K7M2QX
+    public static function generateNumber(): string
+    {
+        do {
+            $number = 'SS-' . now()->format('Ymd') . '-' . Str::upper(Str::random(6));
+        } while (static::where('order_number', $number)->exists());
+
+        return $number;
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function items(): HasMany
+    {
+        return $this->hasMany(OrderItem::class);
+    }
+
+    // The status changes, oldest first
+    public function statusHistories(): HasMany
+    {
+        return $this->hasMany(OrderStatusHistory::class)->orderBy('id');
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class);
+    }
+}

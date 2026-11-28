@@ -7,6 +7,12 @@ use App\Http\Controllers\Api\V1\ProductController;
 use App\Http\Controllers\Api\V1\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Api\V1\Admin\ProductImageController;
 use App\Http\Controllers\Api\V1\CartController;
+use App\Http\Controllers\Api\V1\AddressController;
+use App\Http\Controllers\Api\V1\DeliveryController;
+use App\Http\Controllers\Api\V1\Admin\DeliveryZoneController as AdminDeliveryZoneController;
+use App\Http\Controllers\Api\V1\CheckoutController;
+use App\Http\Controllers\Api\V1\OrderController;
+use App\Http\Controllers\Api\V1\Admin\OrderController as AdminOrderController;
 
 // All our API routes will live under /api/v1/...
 Route::prefix('v1')->group(function () {
@@ -17,6 +23,7 @@ Route::prefix('v1')->group(function () {
             'message' => 'Scott Shop API is running',
         ]);
     });
+    Route::get('/delivery/zones', [DeliveryController::class, 'zones']);
 
     // Authentication routes
     Route::post('/auth/register', [AuthController::class, 'register']);
@@ -34,6 +41,18 @@ Route::prefix('v1')->group(function () {
         Route::delete('/cart/items/{item}', [CartController::class, 'destroy'])->whereNumber('item');
         Route::delete('/cart', [CartController::class, 'clear']);
         Route::post('/cart/merge', [CartController::class, 'merge']);
+        Route::post('/checkout', [CheckoutController::class, 'store'])->middleware('throttle:10,1');
+        Route::get('/orders', [OrderController::class, 'index']);
+        Route::get('/orders/{order}', [OrderController::class, 'show'])->whereNumber('order');
+        Route::post('/orders/{order}/cancel', [OrderController::class, 'cancel'])
+            ->whereNumber('order')
+            ->middleware('throttle:10,1');
+        Route::get('/delivery/quote', [DeliveryController::class, 'quote']);
+        Route::get('/addresses', [AddressController::class, 'index']);
+        Route::post('/addresses', [AddressController::class, 'store']);
+        Route::patch('/addresses/{address}', [AddressController::class, 'update'])->whereNumber('address');
+        Route::patch('/addresses/{address}/default', [AddressController::class, 'setDefault'])->whereNumber('address');
+        Route::delete('/addresses/{address}', [AddressController::class, 'destroy'])->whereNumber('address');
     });
 
     // Public catalog routes
@@ -67,5 +86,21 @@ Route::prefix('v1')->group(function () {
             ->middleware('permission:products.update');
         Route::delete('/products/{product}/images/{image}', [ProductImageController::class, 'destroy'])
             ->middleware('permission:products.update');
+        Route::get('/delivery-zones', [AdminDeliveryZoneController::class, 'index'])
+            ->middleware('permission:settings.manage');
+        Route::patch('/delivery-zones/{zone}', [AdminDeliveryZoneController::class, 'update'])
+            ->middleware('permission:settings.manage')
+            ->whereNumber('zone');
+        Route::get('/orders', [AdminOrderController::class, 'index'])
+            ->middleware('permission:orders.view');
+        Route::get('/orders/{order}', [AdminOrderController::class, 'show'])
+            ->middleware('permission:orders.view')
+            ->whereNumber('order');
+        Route::patch('/orders/{order}/status', [AdminOrderController::class, 'updateStatus'])
+            ->middleware('permission:orders.update_status')
+            ->whereNumber('order');
+        Route::post('/orders/{order}/payments/cod', [AdminOrderController::class, 'recordCodPayment'])
+            ->middleware('permission:payments.verify')
+            ->whereNumber('order');
     });
 });

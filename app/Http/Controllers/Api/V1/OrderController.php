@@ -1,0 +1,43 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Http\Resources\OrderResource;
+use App\Services\OrderService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+
+class OrderController extends Controller
+{
+    // GET /api/v1/orders  (needs a login): the customer's own orders, newest first
+    public function index(Request $request): AnonymousResourceCollection
+    {
+        $orders = $request->user()->orders()->with('items')->latest('id')->paginate(10);
+
+        return OrderResource::collection($orders);
+    }
+
+    // GET /api/v1/orders/{order}  (needs a login)
+    public function show(Request $request, int $order): OrderResource
+    {
+        // Only among the customer's own orders. Anyone else's gives a 404.
+        $record = $request->user()->orders()
+            ->with(['items', 'statusHistories', 'payments'])
+            ->findOrFail($order);
+
+        return new OrderResource($record);
+    }
+
+    // POST /api/v1/orders/{order}/cancel  (needs a login)
+    public function cancel(Request $request, OrderService $orders, int $order): JsonResponse
+    {
+        $cancelled = $orders->cancelByCustomer($request->user(), $order);
+
+        return response()->json([
+            'message' => 'Order cancelled',
+            'data'    => new OrderResource($cancelled),
+        ]);
+    }
+}

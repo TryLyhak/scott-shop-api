@@ -57,6 +57,12 @@ class User extends Authenticatable
     {
         return $this->hasOne(Cart::class);
     }
+    
+    // All the orders this customer has placed
+    public function orders(): HasMany
+    {
+        return $this->hasMany(Order::class);
+    }
 
     // Does this user have a role with this name? e.g. $user->hasRole('super_admin')
     public function hasRole(string $roleName): bool
