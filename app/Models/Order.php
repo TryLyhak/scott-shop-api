@@ -38,6 +38,7 @@ class Order extends Model
         'status',
         'payment_method',
         'payment_status',
+        'payment_expires_at',
         'subtotal',
         'delivery_fee',
         'discount_total',
@@ -59,6 +60,7 @@ class Order extends Model
             'delivery_fee'   => 'decimal:2',
             'discount_total' => 'decimal:2',
             'total'          => 'decimal:2',
+            'payment_expires_at' => 'datetime',
         ];
     }
 

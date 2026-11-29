@@ -17,6 +17,9 @@ class Payment extends Model
         'paid_at',
         'confirmed_by',
         'note',
+        'merchant_reference',
+        'is_sandbox',
+        'qr_payload',
     ];
 
     protected function casts(): array
@@ -24,6 +27,7 @@ class Payment extends Model
         return [
             'amount'  => 'decimal:2',
             'paid_at' => 'datetime',
+            'is_sandbox' => 'boolean',
         ];
     }
 

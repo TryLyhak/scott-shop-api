@@ -15,6 +15,7 @@ class OrderResource extends JsonResource
             'status'         => $this->status,
             'payment_method' => $this->payment_method,
             'payment_status' => $this->payment_status,
+            'payment_expires_at' => $this->payment_expires_at,
             // The customer can cancel only a pending order that has not been paid
             'can_cancel'     => $this->status === 'pending' && $this->payment_status === 'pending',
             'subtotal'       => (float) $this->subtotal,
@@ -47,10 +48,14 @@ class OrderResource extends JsonResource
                 'created_at'  => $entry->created_at,
             ])->values()),
             'payments'       => $this->whenLoaded('payments', fn() => $this->payments->map(fn($payment) => [
-                'method'  => $payment->method,
-                'status'  => $payment->status,
-                'amount'  => (float) $payment->amount,
-                'paid_at' => $payment->paid_at,
+                'method'             => $payment->method,
+                'status'             => $payment->status,
+                'amount'             => (float) $payment->amount,
+                'paid_at'            => $payment->paid_at,
+                'is_sandbox'         => $payment->is_sandbox,
+                'merchant_reference' => $payment->merchant_reference,
+                // The QR text is only needed while the customer still has to pay
+                'qr_payload'         => $payment->status === 'pending' ? $payment->qr_payload : null,
             ])->values()),
             'created_at'     => $this->created_at,
         ];

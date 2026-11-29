@@ -6,12 +6,18 @@ use App\Models\Cart;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
+use App\Payments\PaymentManager;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 
 class CheckoutService
 {
-    public function __construct(private DeliveryService $delivery) {}
+    public function __construct(
+        private DeliveryService $delivery,
+        private PaymentManager $payments,
+    ) {}
 
     // Returns [order, created]. "created" is false when this exact checkout was already processed.
     public function placeOrder(User $user, array $data): array
@@ -27,7 +33,21 @@ class CheckoutService
                 ->first();
 
             if ($existing) {
-                return [$existing->load('items'), false];
+                return [$existing->load(['items', 'payments']), false];
+            }
+
+            // 3. An online payment needs a working gateway. Check it before creating anything.
+            $isOnline = in_array($data['payment_method'], config('payments.methods'), true);
+            $gateway = null;
+
+            if ($isOnline) {
+                try {
+                    $gateway = $this->payments->gateway($data['payment_method']);
+                } catch (RuntimeException) {
+                    throw ValidationException::withMessages([
+                        'payment_method' => ['This payment method is not available right now.'],
+                    ]);
+                }
             }
 
             // Only one of the customer's own addresses (anyone else's gives a 404)
@@ -39,14 +59,14 @@ class CheckoutService
                 throw ValidationException::withMessages(['cart' => ['Your cart is empty.']]);
             }
 
-            // 3. Lock the product rows (in id order, which avoids deadlocks) and read the real stock
+            // 4. Lock the product rows (in id order, which avoids deadlocks) and read the real stock
             $products = Product::whereIn('id', $items->pluck('product_id'))
                 ->orderBy('id')
                 ->lockForUpdate()
                 ->get()
                 ->keyBy('id');
 
-            // 4. Check every line again, and collect all the problems
+            // 5. Check every line again, and collect all the problems
             $problems = [];
             foreach ($items as $item) {
                 $product = $products->get($item->product_id);
@@ -66,7 +86,7 @@ class CheckoutService
                 throw ValidationException::withMessages(['cart' => $problems]);
             }
 
-            // 5. Work out the money in whole cents, using the prices right now
+            // 6. Work out the money in whole cents, using the prices right now
             $subtotalCents = 0;
             $lines = [];
             foreach ($items as $item) {
@@ -78,7 +98,7 @@ class CheckoutService
                 $lines[] = [$product, $item->quantity, $unitCents, $lineCents];
             }
 
-            // 6. The delivery fee comes from the backend, never from the browser
+            // 7. The delivery fee comes from the backend, never from the browser
             $quote = $this->delivery->quote($address->province, $subtotalCents);
 
             if (! $quote) {
@@ -90,13 +110,15 @@ class CheckoutService
             $feeCents = (int) round($quote['fee'] * 100);
             $totalCents = $subtotalCents + $feeCents;
 
-            // 7. Create the order, with a copy of the delivery address
+            // 8. Create the order, with a copy of the delivery address.
+            // An online order must be paid within a time window, or it is cancelled automatically.
             $order = Order::create([
                 'order_number'          => Order::generateNumber(),
                 'user_id'               => $user->id,
                 'status'                => 'pending',
                 'payment_method'        => $data['payment_method'],
                 'payment_status'        => 'pending',
+                'payment_expires_at'    => $isOnline ? now()->addMinutes(config('payments.window_minutes')) : null,
                 'subtotal'              => $subtotalCents / 100,
                 'delivery_fee'          => $feeCents / 100,
                 'discount_total'        => 0,
@@ -111,7 +133,7 @@ class CheckoutService
                 'idempotency_key'       => $data['idempotency_key'],
             ]);
 
-            // 8. Copy each product into the order and deduct its stock
+            // 9. Copy each product into the order and deduct its stock
             foreach ($lines as [$product, $quantity, $unitCents, $lineCents]) {
                 $order->items()->create([
                     'product_id'   => $product->id,
@@ -125,22 +147,39 @@ class CheckoutService
                 $product->decrement('stock_quantity', $quantity);
             }
 
-            // 9. The first entry of the order's status history, and the pending payment
+            // 10. The first entry of the order's status history
             $order->statusHistories()->create([
                 'to_status' => 'pending',
                 'note'      => 'Order placed',
             ]);
 
-            $order->payments()->create([
-                'method' => $data['payment_method'],
-                'status' => 'pending',
-                'amount' => $totalCents / 100,
+            // 11. The pending payment. Online payments get our own reference and the QR text.
+            $payment = $order->payments()->create([
+                'method'             => $data['payment_method'],
+                'status'             => 'pending',
+                'amount'             => $totalCents / 100,
+                'merchant_reference' => $isOnline ? $this->newMerchantReference() : null,
+                'is_sandbox'         => $isOnline && $gateway->isSandbox(),
             ]);
 
-            // 10. The cart has become an order, so empty it
+            if ($isOnline) {
+                $payment->update($gateway->prepare($order, $payment));
+            }
+
+            // 12. The cart has become an order, so empty it
             $cart->items()->delete();
 
-            return [$order->load('items'), true];
+            return [$order->load(['items', 'payments']), true];
         });
+    }
+
+    // A unique number for one payment request, e.g. PAY-K7M2QX9TB4NV3A
+    private function newMerchantReference(): string
+    {
+        do {
+            $reference = 'PAY-' . Str::upper(Str::random(14));
+        } while (\App\Models\Payment::where('merchant_reference', $reference)->exists());
+
+        return $reference;
     }
 }

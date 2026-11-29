@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\V1\Admin\DeliveryZoneController as AdminDeliveryZon
 use App\Http\Controllers\Api\V1\CheckoutController;
 use App\Http\Controllers\Api\V1\OrderController;
 use App\Http\Controllers\Api\V1\Admin\OrderController as AdminOrderController;
+use App\Http\Controllers\Api\V1\PaymentController;
 
 // All our API routes will live under /api/v1/...
 Route::prefix('v1')->group(function () {
@@ -23,7 +24,14 @@ Route::prefix('v1')->group(function () {
             'message' => 'Scott Shop API is running',
         ]);
     });
+
+    // Sandbox payments: this route exists only while the shop runs in sandbox mode
+    if (config('payments.mode') === 'sandbox') {
+        Route::post('/payments/sandbox/confirm', [PaymentController::class, 'sandboxConfirm'])
+            ->middleware('throttle:60,1');
+    }
     Route::get('/delivery/zones', [DeliveryController::class, 'zones']);
+    Route::get('/payments/methods', [PaymentController::class, 'methods']);
 
     // Authentication routes
     Route::post('/auth/register', [AuthController::class, 'register']);
@@ -42,6 +50,11 @@ Route::prefix('v1')->group(function () {
         Route::delete('/cart', [CartController::class, 'clear']);
         Route::post('/cart/merge', [CartController::class, 'merge']);
         Route::post('/checkout', [CheckoutController::class, 'store'])->middleware('throttle:10,1');
+        if (config('payments.mode') === 'sandbox') {
+            Route::post('/payments/sandbox/{reference}/simulate', [PaymentController::class, 'sandboxSimulate'])
+                ->where('reference', '[A-Za-z0-9\-]+')
+                ->middleware('throttle:20,1');
+        }
         Route::get('/orders', [OrderController::class, 'index']);
         Route::get('/orders/{order}', [OrderController::class, 'show'])->whereNumber('order');
         Route::post('/orders/{order}/cancel', [OrderController::class, 'cancel'])

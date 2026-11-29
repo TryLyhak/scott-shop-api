@@ -66,6 +66,7 @@ class AdminOrderResource extends JsonResource
                 'method'             => $payment->method,
                 'status'             => $payment->status,
                 'amount'             => (float) $payment->amount,
+                'is_sandbox'         => $payment->is_sandbox,
                 'provider_reference' => $payment->provider_reference,
                 'paid_at'            => $payment->paid_at,
                 'confirmed_by'       => $payment->confirmedBy?->name,

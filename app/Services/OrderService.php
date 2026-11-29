@@ -62,6 +62,13 @@ class OrderService
                 ]);
             }
 
+            // An online order must be paid before it can move forward. Cancelling is always allowed.
+            if ($newStatus !== 'cancelled' && $order->payment_method !== 'cod' && $order->payment_status !== 'paid') {
+                throw ValidationException::withMessages([
+                    'status' => ['This order has not been paid yet, so it cannot move forward.'],
+                ]);
+            }
+
             if ($newStatus === 'cancelled') {
                 // A paid order needs a refund first (refunds are built in a later step)
                 if ($order->payment_status === 'paid') {
@@ -152,6 +159,30 @@ class OrderService
             $order->update(['payment_status' => 'paid']);
 
             return $this->withDetails($order);
+        });
+    }
+
+    // Cancels an online order whose payment window has passed. Returns true if it was cancelled.
+    // Used by the scheduled job; it is safe to run for the same order more than once.
+    public function expireUnpaid(int $orderId): bool
+    {
+        return DB::transaction(function () use ($orderId) {
+            $order = Order::lockForUpdate()->find($orderId);
+
+            // Check again after locking: a payment may have arrived a moment ago
+            if (
+                ! $order
+                || $order->status !== 'pending'
+                || $order->payment_status !== 'pending'
+                || $order->payment_expires_at === null
+                || $order->payment_expires_at->isFuture()
+            ) {
+                return false;
+            }
+
+            $this->cancelLocked($order, 'Payment window expired', null);
+
+            return true;
         });
     }
 
