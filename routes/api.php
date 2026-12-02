@@ -1,19 +1,20 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\Api\V1\AuthController;
-use App\Http\Controllers\Api\V1\CategoryController;
-use App\Http\Controllers\Api\V1\ProductController;
+use App\Http\Controllers\Api\V1\AddressController;
+use App\Http\Controllers\Api\V1\Admin\DashboardController;
+use App\Http\Controllers\Api\V1\Admin\DeliveryZoneController as AdminDeliveryZoneController;
+use App\Http\Controllers\Api\V1\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Api\V1\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Api\V1\Admin\ProductImageController;
+use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CartController;
-use App\Http\Controllers\Api\V1\AddressController;
-use App\Http\Controllers\Api\V1\DeliveryController;
-use App\Http\Controllers\Api\V1\Admin\DeliveryZoneController as AdminDeliveryZoneController;
+use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\CheckoutController;
+use App\Http\Controllers\Api\V1\DeliveryController;
 use App\Http\Controllers\Api\V1\OrderController;
-use App\Http\Controllers\Api\V1\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Api\V1\PaymentController;
+use App\Http\Controllers\Api\V1\ProductController;
+use Illuminate\Support\Facades\Route;
 
 // All our API routes will live under /api/v1/...
 Route::prefix('v1')->group(function () {
@@ -42,6 +43,7 @@ Route::prefix('v1')->group(function () {
     // Routes that need a logged-in user (a valid Sanctum token)
     Route::middleware('auth:sanctum')->group(function () {
         Route::get('/auth/me', [AuthController::class, 'me']);
+        Route::patch('/auth/me', [AuthController::class, 'updateProfile']);
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::get('/cart', [CartController::class, 'show']);
         Route::post('/cart/items', [CartController::class, 'store']);
@@ -115,5 +117,7 @@ Route::prefix('v1')->group(function () {
         Route::post('/orders/{order}/payments/cod', [AdminOrderController::class, 'recordCodPayment'])
             ->middleware('permission:payments.verify')
             ->whereNumber('order');
+        Route::get('/dashboard', [DashboardController::class, 'index'])
+            ->middleware('permission:reports.view');
     });
 });

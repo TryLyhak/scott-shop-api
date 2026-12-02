@@ -22,7 +22,7 @@ class ProductController extends Controller
         $filters = $request->validated();
 
         // Unlike the public list, this includes drafts and archived products
-        $query = Product::query()->with('category');
+        $query = Product::query()->with('category', 'images');
 
         if (! empty($filters['search'])) {
             $search = $filters['search'];
@@ -61,7 +61,7 @@ class ProductController extends Controller
     // GET /api/v1/admin/products/{product}  (needs the products.view permission)
     public function show(Product $product): AdminProductResource
     {
-        return new AdminProductResource($product->load('category'));
+        return new AdminProductResource($product->load(['category', 'images']));
     }
     // POST /api/v1/admin/products  (needs the products.create permission)
     public function store(StoreProductRequest $request): JsonResponse
@@ -78,7 +78,7 @@ class ProductController extends Controller
 
         return response()->json([
             'message' => 'Product created successfully',
-            'data'    => new AdminProductResource($product->load('category')),
+            'data'    => new AdminProductResource($product->load(['category', 'images'])),
         ], 201);
     }
 
@@ -90,7 +90,7 @@ class ProductController extends Controller
 
         return response()->json([
             'message' => 'Product updated successfully',
-            'data'    => new AdminProductResource($product->load('category')),
+            'data'    => new AdminProductResource($product->load(['category', 'images'])),
         ]);
     }
 
