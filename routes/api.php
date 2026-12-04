@@ -32,7 +32,7 @@ Route::prefix('v1')->group(function () {
             ->middleware('throttle:60,1');
     }
     Route::get('/delivery/zones', [DeliveryController::class, 'zones']);
-    Route::get('/payments/methods', [PaymentController::class, 'methods']);
+    Route::get('/payments/methods', [PaymentController::class, 'methods']); 
 
     // Authentication routes
     Route::post('/auth/register', [AuthController::class, 'register']);
@@ -41,7 +41,7 @@ Route::prefix('v1')->group(function () {
     Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:5,1');
 
     // Routes that need a logged-in user (a valid Sanctum token)
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware('auth:sanctum', 'active')->group(function () {
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::patch('/auth/me', [AuthController::class, 'updateProfile']);
         Route::post('/auth/logout', [AuthController::class, 'logout']);

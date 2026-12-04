@@ -17,20 +17,22 @@
             <directory>app</directory>
         </include>
     </source>
-    <php>
+        <php>
         <env name="APP_ENV" value="testing"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
-        <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>
-        <env name="DB_CONNECTION" value="sqlite"/>
-        <env name="DB_DATABASE" value=":memory:"/>
-        <env name="DB_URL" value=""/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
-        <env name="PULSE_ENABLED" value="false"/>
-        <env name="TELESCOPE_ENABLED" value="false"/>
-        <env name="NIGHTWATCH_ENABLED" value="false"/>
+
+        <!-- Tests use their own MySQL database. "force" makes these win over the .env file. -->
+        <env name="DB_CONNECTION" value="mysql" force="true"/>
+        <env name="DB_DATABASE" value="scott_shop_test" force="true"/>
+
+        <!-- Payment settings for tests. This secret is a fake one, only for tests. -->
+        <env name="PAYMENT_MODE" value="sandbox" force="true"/>
+        <env name="PAYMENT_WINDOW_MINUTES" value="15" force="true"/>
+        <env name="PAYMENT_SANDBOX_SECRET" value="phpunit-test-secret-not-a-real-one-0123456789" force="true"/>
     </php>
 </phpunit>

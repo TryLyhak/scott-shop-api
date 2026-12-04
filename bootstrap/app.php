@@ -19,9 +19,9 @@ return Application::configure(basePath: dirname(__DIR__))
             fn(Request $request) => $request->is('api/*') ? null : '/'
         );
 
-        // Short name used in routes: ->middleware('permission:products.create')
         $middleware->alias([
             'permission' => EnsureUserHasPermission::class,
+            'active'     => \App\Http\Middleware\EnsureAccountIsActive::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
