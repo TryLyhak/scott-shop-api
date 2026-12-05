@@ -38,4 +38,9 @@ class Category extends Model
     {
         return $this->hasMany(Category::class, 'parent_id')->orderBy('sort_order');
     }
+    // The products in this category
+    public function products(): HasMany
+    {
+        return $this->hasMany(Product::class);
+    }
 }

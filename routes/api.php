@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\V1\OrderController;
 use App\Http\Controllers\Api\V1\PaymentController;
 use App\Http\Controllers\Api\V1\ProductController;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Api\V1\Admin\CategoryController as AdminCategoryController;
 
 // All our API routes will live under /api/v1/...
 Route::prefix('v1')->group(function () {
@@ -32,7 +33,7 @@ Route::prefix('v1')->group(function () {
             ->middleware('throttle:60,1');
     }
     Route::get('/delivery/zones', [DeliveryController::class, 'zones']);
-    Route::get('/payments/methods', [PaymentController::class, 'methods']); 
+    Route::get('/payments/methods', [PaymentController::class, 'methods']);
 
     // Authentication routes
     Route::post('/auth/register', [AuthController::class, 'register']);
@@ -119,5 +120,15 @@ Route::prefix('v1')->group(function () {
             ->whereNumber('order');
         Route::get('/dashboard', [DashboardController::class, 'index'])
             ->middleware('permission:reports.view');
+        Route::get('/categories', [AdminCategoryController::class, 'index'])
+            ->middleware('permission:categories.view');
+        Route::post('/categories', [AdminCategoryController::class, 'store'])
+            ->middleware('permission:categories.create');
+        Route::patch('/categories/{category}', [AdminCategoryController::class, 'update'])
+            ->middleware('permission:categories.update')
+            ->whereNumber('category');
+        Route::delete('/categories/{category}', [AdminCategoryController::class, 'destroy'])
+            ->middleware('permission:categories.delete')
+            ->whereNumber('category');
     });
 });

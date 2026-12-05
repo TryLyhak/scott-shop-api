@@ -75,6 +75,7 @@ class ProductController extends Controller
         $data['status'] = $data['status'] ?? 'draft';
 
         $product = Product::create($data);
+        $product->refresh(); // to get the category and images relationships loaded
 
         return response()->json([
             'message' => 'Product created successfully',
