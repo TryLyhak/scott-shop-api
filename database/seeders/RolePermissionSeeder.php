@@ -45,6 +45,7 @@ class RolePermissionSeeder extends Seeder
             'staff.manage'         => ['staff', 'Manage admin accounts'],
             'roles.manage'         => ['staff', 'Manage roles and permissions'],
             'settings.manage'      => ['settings', 'Manage store settings'],
+            'audit.view'           => ['audit', 'View the audit trail'],
         ];
 
         foreach ($permissions as $name => [$group, $displayName]) {

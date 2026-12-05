@@ -13,6 +13,8 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Str;
+use App\Services\AuditLogger;
+use Illuminate\Http\Request;
 
 class ProductController extends Controller
 {
@@ -95,11 +97,14 @@ class ProductController extends Controller
         ]);
     }
 
-    // DELETE /api/v1/admin/products/{product}  (needs the products.delete permission)
-    public function destroy(Product $product): JsonResponse
+    // DELETE /api/v1/admin/products/{product}  (needs products.delete)
+    public function destroy(Request $request, AuditLogger $audit, Product $product): JsonResponse
     {
-        // Remember the image files first, because the rows disappear with the product
+        // Remember these first, because the product will be gone afterwards
         $imagePaths = $product->images()->pluck('path');
+        $productId = $product->id;
+        $name = $product->name;
+        $sku = $product->sku;
 
         try {
             $product->delete();
@@ -119,8 +124,18 @@ class ProductController extends Controller
             Storage::disk('public')->delete($path);
         }
 
+        // Only a delete that really happened is recorded
+        $audit->record(
+            $request->user(),
+            'product.deleted',
+            "Deleted the product {$name}" . ($sku ? " (SKU {$sku})" : ''),
+            null,
+            ['product_id' => $productId, 'name' => $name, 'sku' => $sku],
+        );
+
         return response()->json(['message' => 'Product deleted successfully']);
     }
+    
 
     // "Silver Chain" becomes "silver-chain". If it exists, we try silver-chain-2, -3, ...
     private function makeUniqueSlug(string $source): string

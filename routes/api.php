@@ -17,6 +17,12 @@ use App\Http\Controllers\Api\V1\ProductController;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\V1\Admin\CategoryController as AdminCategoryController;
 use App\Http\Controllers\Api\V1\Admin\CustomerController;
+use App\Http\Controllers\Api\V1\Admin\StaffController;
+use App\Http\Controllers\Api\V1\Admin\RoleController;
+use App\Http\Controllers\Api\V1\Admin\AuditLogController;
+
+
+
 // All our API routes will live under /api/v1/...
 Route::prefix('v1')->group(function () {
 
@@ -138,5 +144,24 @@ Route::prefix('v1')->group(function () {
         Route::patch('/customers/{customer}/status', [CustomerController::class, 'updateStatus'])
             ->middleware('permission:customers.update')
             ->whereNumber('customer');
+        Route::get('/staff', [StaffController::class, 'index'])
+            ->middleware('permission:staff.manage');
+        Route::post('/staff', [StaffController::class, 'store'])
+            ->middleware('permission:staff.manage');
+        Route::get('/staff/{staff}', [StaffController::class, 'show'])
+            ->middleware('permission:staff.manage')
+            ->whereNumber('staff');
+        Route::patch('/staff/{staff}', [StaffController::class, 'update'])
+            ->middleware('permission:staff.manage')
+            ->whereNumber('staff');
+        Route::post('/staff/{staff}/reset-password', [StaffController::class, 'resetPassword'])
+            ->middleware(['permission:staff.manage', 'throttle:20,1'])
+            ->whereNumber('staff');
+
+        Route::get('/roles', [RoleController::class, 'index'])
+            ->middleware('permission:staff.manage');
+
+        Route::get('/audit-logs', [AuditLogController::class, 'index'])
+            ->middleware('permission:audit.view');
     });
 });

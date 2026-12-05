@@ -11,6 +11,7 @@ use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use App\Services\AuditLogger;
 
 class CustomerController extends Controller
 {
@@ -80,17 +81,28 @@ class CustomerController extends Controller
     }
 
     // PATCH /api/v1/admin/customers/{customer}/status  (needs customers.update)
-    public function updateStatus(UpdateCustomerStatusRequest $request, int $customer): JsonResponse
+    public function updateStatus(UpdateCustomerStatusRequest $request, AuditLogger $audit, int $customer): JsonResponse
     {
         // Only real customers: a staff account gives a 404, so it can never be switched off here
         $record = User::customers()->findOrFail($customer);
         $active = $request->boolean('is_active');
+        $changed = (bool) $record->is_active !== $active;
 
         $record->update(['is_active' => $active]);
 
         // A deactivated customer is signed out everywhere at once
         if (! $active) {
             $record->tokens()->delete();
+        }
+
+        // Only a real change is written to the audit trail
+        if ($changed) {
+            $audit->record(
+                $request->user(),
+                $active ? 'customer.activated' : 'customer.deactivated',
+                ($active ? 'Activated' : 'Deactivated') . " the customer account {$record->email}",
+                $record,
+            );
         }
 
         return response()->json([

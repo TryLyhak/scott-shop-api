@@ -73,6 +73,11 @@ class User extends Authenticatable
             ->whereHas('roles', fn($roles) => $roles->where('name', 'customer'))
             ->whereDoesntHave('roles', fn($roles) => $roles->where('name', '!=', 'customer'));
     }
+    // Scope: staff accounts. They hold at least one role other than the customer role.
+    public function scopeStaff(Builder $query): Builder
+    {
+        return $query->whereHas('roles', fn($roles) => $roles->where('name', '!=', 'customer'));
+    }
 
     // Does this user have a role with this name? e.g. $user->hasRole('super_admin')
     public function hasRole(string $roleName): bool

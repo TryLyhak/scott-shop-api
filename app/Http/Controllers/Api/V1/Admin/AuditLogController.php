@@ -1,0 +1,51 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\AdminAuditLogIndexRequest;
+use App\Http\Resources\Admin\AuditLogResource;
+use App\Models\AuditLog;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+
+class AuditLogController extends Controller
+{
+    // GET /api/v1/admin/audit-logs  (needs audit.view). Read-only: entries can never be changed.
+    public function index(AdminAuditLogIndexRequest $request): AnonymousResourceCollection
+    {
+        $filters = $request->validated();
+
+        $query = AuditLog::query()->with('user:id,name,email');
+
+        if (! empty($filters['search'])) {
+            $search = $filters['search'];
+            $query->where(function ($q) use ($search) {
+                $q->where('description', 'like', "%{$search}%")
+                    ->orWhere('action', 'like', "%{$search}%");
+            });
+        }
+
+        if (! empty($filters['action'])) {
+            $query->where('action', $filters['action']);
+        }
+
+        if (! empty($filters['user_id'])) {
+            $query->where('user_id', $filters['user_id']);
+        }
+
+        if (! empty($filters['date_from'])) {
+            $query->whereDate('created_at', '>=', $filters['date_from']);
+        }
+        if (! empty($filters['date_to'])) {
+            $query->whereDate('created_at', '<=', $filters['date_to']);
+        }
+
+        $logs = $query
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->paginate($filters['per_page'] ?? 25)
+            ->withQueryString();
+
+        return AuditLogResource::collection($logs);
+    }
+}
