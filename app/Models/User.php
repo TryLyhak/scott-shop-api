@@ -9,6 +9,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Laravel\Sanctum\HasApiTokens;
+use Illuminate\Database\Eloquent\Builder;
 
 class User extends Authenticatable
 {
@@ -62,6 +63,15 @@ class User extends Authenticatable
     public function orders(): HasMany
     {
         return $this->hasMany(Order::class);
+    }
+
+    // Scope: real customers only. They hold the customer role and no other role,
+    // so staff accounts can never be reached through the customer screens.
+    public function scopeCustomers(Builder $query): Builder
+    {
+        return $query
+            ->whereHas('roles', fn($roles) => $roles->where('name', 'customer'))
+            ->whereDoesntHave('roles', fn($roles) => $roles->where('name', '!=', 'customer'));
     }
 
     // Does this user have a role with this name? e.g. $user->hasRole('super_admin')

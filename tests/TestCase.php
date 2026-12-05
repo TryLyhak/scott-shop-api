@@ -17,6 +17,7 @@ use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use App\Models\Payment;
 use Illuminate\Testing\TestResponse;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -128,6 +129,22 @@ abstract class TestCase extends BaseTestCase
         $this->app['auth']->forgetGuards();
 
         return Order::findOrFail($response->json('data.id'));
+    }
+
+    // Places many orders in a row, for tests that need a long history.
+    // The checkout limit (10 a minute) is switched off here only, so the test can create them quickly.
+    protected function placeManyOrders(User $customer, Product $product, int $count): Order
+    {
+        $this->withoutMiddleware(ThrottleRequests::class);
+
+        $last = null;
+        for ($i = 0; $i < $count; $i++) {
+            $last = $this->placeOrder($customer, $product, 1);
+        }
+
+        $this->withMiddleware(ThrottleRequests::class);
+
+        return $last;
     }
 
     // The body of a payment confirmation for one payment (a new transaction number each time)

@@ -16,7 +16,7 @@ use App\Http\Controllers\Api\V1\PaymentController;
 use App\Http\Controllers\Api\V1\ProductController;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\V1\Admin\CategoryController as AdminCategoryController;
-
+use App\Http\Controllers\Api\V1\Admin\CustomerController;
 // All our API routes will live under /api/v1/...
 Route::prefix('v1')->group(function () {
 
@@ -130,5 +130,13 @@ Route::prefix('v1')->group(function () {
         Route::delete('/categories/{category}', [AdminCategoryController::class, 'destroy'])
             ->middleware('permission:categories.delete')
             ->whereNumber('category');
+        Route::get('/customers', [CustomerController::class, 'index'])
+            ->middleware('permission:customers.view');
+        Route::get('/customers/{customer}', [CustomerController::class, 'show'])
+            ->middleware('permission:customers.view')
+            ->whereNumber('customer');
+        Route::patch('/customers/{customer}/status', [CustomerController::class, 'updateStatus'])
+            ->middleware('permission:customers.update')
+            ->whereNumber('customer');
     });
 });
