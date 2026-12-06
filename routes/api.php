@@ -20,7 +20,7 @@ use App\Http\Controllers\Api\V1\Admin\CustomerController;
 use App\Http\Controllers\Api\V1\Admin\StaffController;
 use App\Http\Controllers\Api\V1\Admin\RoleController;
 use App\Http\Controllers\Api\V1\Admin\AuditLogController;
-
+use App\Http\Controllers\Api\V1\WishlistController;
 
 
 // All our API routes will live under /api/v1/...
@@ -75,6 +75,11 @@ Route::prefix('v1')->group(function () {
         Route::patch('/addresses/{address}', [AddressController::class, 'update'])->whereNumber('address');
         Route::patch('/addresses/{address}/default', [AddressController::class, 'setDefault'])->whereNumber('address');
         Route::delete('/addresses/{address}', [AddressController::class, 'destroy'])->whereNumber('address');
+        // Wishlist (signed-in customers only)
+        Route::get('/wishlist', [WishlistController::class, 'index']);
+        Route::get('/wishlist/ids', [WishlistController::class, 'ids']);
+        Route::post('/wishlist/{product}', [WishlistController::class, 'store']);
+        Route::delete('/wishlist/{product}', [WishlistController::class, 'destroy']);
     });
 
     // Public catalog routes
