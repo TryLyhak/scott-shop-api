@@ -38,6 +38,8 @@ class ProductResource extends JsonResource
             'on_sale'        => $onSale,
             'stock_status'   => $stockStatus,
             'is_featured'    => $this->is_featured,
+            'rating_average' => round((float) $this->rating_average, 1),
+            'reviews_count'  => (int) $this->reviews_count,
             'main_image'     => $mainImage ? asset('storage/' . $mainImage->path) : null,
             'images'         => ProductImageResource::collection($this->whenLoaded('images')),
             'category'       => new CategoryResource($this->whenLoaded('category')),

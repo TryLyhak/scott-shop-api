@@ -21,6 +21,8 @@ use App\Http\Controllers\Api\V1\Admin\StaffController;
 use App\Http\Controllers\Api\V1\Admin\RoleController;
 use App\Http\Controllers\Api\V1\Admin\AuditLogController;
 use App\Http\Controllers\Api\V1\WishlistController;
+use App\Http\Controllers\Api\V1\ReviewController;
+use App\Http\Controllers\Api\V1\Admin\ReviewController as AdminReviewController;
 
 
 // All our API routes will live under /api/v1/...
@@ -80,6 +82,15 @@ Route::prefix('v1')->group(function () {
         Route::get('/wishlist/ids', [WishlistController::class, 'ids']);
         Route::post('/wishlist/{product}', [WishlistController::class, 'store']);
         Route::delete('/wishlist/{product}', [WishlistController::class, 'destroy']);
+        // Reviews (only customers with a delivered order can write one)
+        Route::get('/products/{product}/my-review', [ReviewController::class, 'mine'])->whereNumber('product');
+        Route::post('/products/{product}/reviews', [ReviewController::class, 'store'])
+            ->whereNumber('product')
+            ->middleware('throttle:10,1');
+        Route::patch('/reviews/{review}', [ReviewController::class, 'update'])
+            ->whereNumber('review')
+            ->middleware('throttle:20,1');
+        Route::delete('/reviews/{review}', [ReviewController::class, 'destroy'])->whereNumber('review');
     });
 
     // Public catalog routes
@@ -89,6 +100,8 @@ Route::prefix('v1')->group(function () {
     Route::get('/products', [ProductController::class, 'index']);
 
     Route::get('/products/{slug}', [ProductController::class, 'show']);
+    // The approved reviews of a product (public)
+    Route::get('/products/{slug}/reviews', [ReviewController::class, 'index']);
 
     // TEMPORARY TEST: remove after checking the three results
     // Route::get('/admin/test', function () {
@@ -168,5 +181,13 @@ Route::prefix('v1')->group(function () {
 
         Route::get('/audit-logs', [AuditLogController::class, 'index'])
             ->middleware('permission:audit.view');
+        Route::get('/reviews', [AdminReviewController::class, 'index'])
+            ->middleware('permission:reviews.moderate');
+        Route::patch('/reviews/{review}/status', [AdminReviewController::class, 'updateStatus'])
+            ->middleware('permission:reviews.moderate')
+            ->whereNumber('review');
+        Route::delete('/reviews/{review}', [AdminReviewController::class, 'destroy'])
+            ->middleware('permission:reviews.moderate')
+            ->whereNumber('review');
     });
 });

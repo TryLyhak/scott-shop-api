@@ -46,6 +46,7 @@ class RolePermissionSeeder extends Seeder
             'roles.manage'         => ['staff', 'Manage roles and permissions'],
             'settings.manage'      => ['settings', 'Manage store settings'],
             'audit.view'           => ['audit', 'View the audit trail'],
+            'reviews.moderate'     => ['reviews', 'Approve, hide and delete product reviews'],
         ];
 
         foreach ($permissions as $name => [$group, $displayName]) {
@@ -86,6 +87,7 @@ class RolePermissionSeeder extends Seeder
                     'payments.refund',
                     'promotions.manage',
                     'reports.view',
+                    'reviews.moderate',
                     'chat.view',
                     'chat.reply',
                 ],
@@ -124,6 +126,7 @@ class RolePermissionSeeder extends Seeder
                     'chat.reply',
                     'orders.view',
                     'customers.view',
+                    'reviews.moderate',
                 ],
             ],
             'customer' => [
