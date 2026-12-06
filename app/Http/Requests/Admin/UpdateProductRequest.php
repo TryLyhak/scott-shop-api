@@ -47,6 +47,8 @@ class UpdateProductRequest extends FormRequest
             'stock_quantity'      => ['sometimes', 'required', 'integer', 'min:0'],
             'low_stock_threshold' => ['sometimes', 'required', 'integer', 'min:0'],
             'is_featured'         => ['sometimes', 'required', 'boolean'],
+            // true = price and stock live on the variants
+            'has_variants'        => ['sometimes', 'required', 'boolean'],
             'status'              => ['sometimes', 'required', 'in:draft,active,archived'],
         ];
     }
@@ -63,6 +65,11 @@ class UpdateProductRequest extends FormRequest
 
             if ($salePrice !== null && $price !== null && (float) $salePrice >= (float) $price) {
                 $validator->errors()->add('sale_price', 'The sale price must be lower than the price.');
+            }
+
+            // A product cannot go back to a simple product while it still has variants
+            if ($this->has('has_variants') && ! $this->boolean('has_variants') && $product->variants()->exists()) {
+                $validator->errors()->add('has_variants', 'Delete the variants of this product first.');
             }
         });
     }

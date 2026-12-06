@@ -23,6 +23,9 @@ use App\Http\Controllers\Api\V1\Admin\AuditLogController;
 use App\Http\Controllers\Api\V1\WishlistController;
 use App\Http\Controllers\Api\V1\ReviewController;
 use App\Http\Controllers\Api\V1\Admin\ReviewController as AdminReviewController;
+use App\Http\Controllers\Api\V1\Admin\AttributeController;
+use App\Http\Controllers\Api\V1\Admin\AttributeValueController;
+use App\Http\Controllers\Api\V1\Admin\ProductVariantController;
 
 
 // All our API routes will live under /api/v1/...
@@ -126,6 +129,31 @@ Route::prefix('v1')->group(function () {
             ->middleware('permission:products.update');
         Route::delete('/products/{product}/images/{image}', [ProductImageController::class, 'destroy'])
             ->middleware('permission:products.update');
+        // Product variants. scopeBindings() = a variant is only found under its own product.
+        Route::middleware('permission:products.update')->scopeBindings()->group(function () {
+            Route::get('/products/{product}/variants', [ProductVariantController::class, 'index'])
+                ->whereNumber('product');
+            Route::post('/products/{product}/variants', [ProductVariantController::class, 'store'])
+                ->whereNumber('product');
+            Route::patch('/products/{product}/variants/{variant}', [ProductVariantController::class, 'update'])
+                ->whereNumber(['product', 'variant']);
+            Route::delete('/products/{product}/variants/{variant}', [ProductVariantController::class, 'destroy'])
+                ->whereNumber(['product', 'variant']);
+
+            // The attribute library (Size, Color, Storage...) and its values
+            Route::get('/attributes', [AttributeController::class, 'index']);
+            Route::post('/attributes', [AttributeController::class, 'store']);
+            Route::patch('/attributes/{attribute}', [AttributeController::class, 'update'])
+                ->whereNumber('attribute');
+            Route::delete('/attributes/{attribute}', [AttributeController::class, 'destroy'])
+                ->whereNumber('attribute');
+            Route::post('/attributes/{attribute}/values', [AttributeValueController::class, 'store'])
+                ->whereNumber('attribute');
+            Route::patch('/attributes/{attribute}/values/{value}', [AttributeValueController::class, 'update'])
+                ->whereNumber(['attribute', 'value']);
+            Route::delete('/attributes/{attribute}/values/{value}', [AttributeValueController::class, 'destroy'])
+                ->whereNumber(['attribute', 'value']);
+        });
         Route::get('/delivery-zones', [AdminDeliveryZoneController::class, 'index'])
             ->middleware('permission:settings.manage');
         Route::patch('/delivery-zones/{zone}', [AdminDeliveryZoneController::class, 'update'])

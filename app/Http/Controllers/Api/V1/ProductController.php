@@ -17,7 +17,7 @@ class ProductController extends Controller
         $filters = $request->validated();
 
         // Start with active products only, and load each category in one extra query
-        $query = Product::query()->active()->with(['category', 'images']);
+        $query = Product::query()->active()->with(['category', 'images', 'variants.values.attribute']);
 
         // Search in the English name, Khmer name and brand
         if (! empty($filters['search'])) {
@@ -69,14 +69,14 @@ class ProductController extends Controller
         // Only active products; firstOrFail() gives a 404 if none matches
         $product = Product::query()
             ->active()
-            ->with('category', 'images')
+            ->with('category', 'images', 'variants.values.attribute')
             ->where('slug', $slug)
             ->firstOrFail();
 
         // Up to 4 other active products from the same category
         $related = Product::query()
             ->active()
-            ->with('category', 'images')
+            ->with('category', 'images', 'variants.values.attribute')
             ->where('category_id', $product->category_id)
             ->where('id', '!=', $product->id)
             ->latest()
