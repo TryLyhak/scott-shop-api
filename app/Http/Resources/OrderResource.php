@@ -37,6 +37,9 @@ class OrderResource extends JsonResource
                 'product_id'   => $item->product_id,
                 'product_name' => $item->product_name,
                 'product_sku'  => $item->product_sku,
+                'variant_id'   => $item->variant_id,
+                // The options chosen at purchase time, e.g. [{"attribute":"Size","value":"M"}] (null for simple products)
+                'variant_options' => $item->variant_options,
                 'unit_price'   => (float) $item->unit_price,
                 'quantity'     => $item->quantity,
                 'line_total'   => (float) $item->line_total,

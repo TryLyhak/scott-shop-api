@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Cart;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\User;
 use App\Payments\PaymentManager;
 use Illuminate\Support\Facades\DB;
@@ -66,19 +67,55 @@ class CheckoutService
                 ->get()
                 ->keyBy('id');
 
+            // VARIANT: lock the variant rows too (also in id order), with their options for the snapshot
+            $variants = ProductVariant::whereIn('id', $items->pluck('variant_id')->filter())
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->with('values.attribute')
+                ->get()
+                ->keyBy('id');
+
             // 5. Check every line again, and collect all the problems
             $problems = [];
             foreach ($items as $item) {
                 $product = $products->get($item->product_id);
+                $variant = $item->variant_id ? $variants->get($item->variant_id) : null;
+                $name    = $product?->name ?? 'A product';
 
                 if (! $product || $product->status !== 'active') {
-                    $problems[] = ($product?->name ?? 'A product') . ' is no longer available.';
-                } elseif ($product->stock_quantity <= 0) {
-                    $problems[] = "{$product->name} is out of stock.";
-                } elseif ($item->quantity > $product->stock_quantity) {
-                    $problems[] = "Only {$product->stock_quantity} of {$product->name} in stock.";
+                    $problems[] = "{$name} is no longer available.";
+                    continue;
+                }
+
+                // VARIANT: a product with variants needs a valid, active variant on every line
+                if ($product->has_variants && ! $variant) {
+                    $problems[] = "{$name}: please choose your options again.";
+                    continue;
+                }
+
+                if ($item->variant_id && (! $variant || $variant->product_id !== $product->id)) {
+                    $problems[] = "{$name} is no longer available.";
+                    continue;
+                }
+
+                if ($variant) {
+                    $name .= ' (' . $this->variantLabel($variant) . ')';
+
+                    if (! $variant->is_active) {
+                        $problems[] = "{$name} is no longer available.";
+                        continue;
+                    }
+                }
+
+                // VARIANT: the variant's stock is the limit, never the product's
+                $stock = $variant ? $variant->stock_quantity : $product->stock_quantity;
+
+                if ($stock <= 0) {
+                    $problems[] = "{$name} is out of stock.";
+                } elseif ($item->quantity > $stock) {
+                    $problems[] = "Only {$stock} of {$name} in stock.";
                 } elseif ($item->quantity > CartService::MAX_PER_ITEM) {
-                    $problems[] = 'You can order at most ' . CartService::MAX_PER_ITEM . " of {$product->name}.";
+                    $problems[] = 'You can order at most ' . CartService::MAX_PER_ITEM . " of {$name}.";
                 }
             }
 
@@ -91,11 +128,17 @@ class CheckoutService
             $lines = [];
             foreach ($items as $item) {
                 $product = $products->get($item->product_id);
-                $unitCents = (int) round($product->current_price * 100);
+                $variant = $item->variant_id ? $variants->get($item->variant_id) : null;
+
+                // VARIANT: the variant's own price wins (it reads the product price from this relation)
+                $variant?->setRelation('product', $product);
+                $unitPrice = $variant ? $variant->current_price : $product->current_price;
+
+                $unitCents = (int) round($unitPrice * 100);
                 $lineCents = $unitCents * $item->quantity;
 
                 $subtotalCents += $lineCents;
-                $lines[] = [$product, $item->quantity, $unitCents, $lineCents];
+                $lines[] = [$product, $variant, $item->quantity, $unitCents, $lineCents];
             }
 
             // 7. The delivery fee comes from the backend, never from the browser
@@ -134,17 +177,25 @@ class CheckoutService
             ]);
 
             // 9. Copy each product into the order and deduct its stock
-            foreach ($lines as [$product, $quantity, $unitCents, $lineCents]) {
+            foreach ($lines as [$product, $variant, $quantity, $unitCents, $lineCents]) {
                 $order->items()->create([
-                    'product_id'   => $product->id,
-                    'product_name' => $product->name,
-                    'product_sku'  => $product->sku,
-                    'unit_price'   => $unitCents / 100,
-                    'quantity'     => $quantity,
-                    'line_total'   => $lineCents / 100,
+                    'product_id'      => $product->id,
+                    // VARIANT: a copy of what was bought, so later changes do not rewrite old orders
+                    'variant_id'      => $variant?->id,
+                    'product_name'    => $product->name,
+                    'product_sku'     => $variant ? $variant->sku : $product->sku,
+                    'variant_options' => $variant ? $this->variantSnapshot($variant) : null,
+                    'unit_price'      => $unitCents / 100,
+                    'quantity'        => $quantity,
+                    'line_total'      => $lineCents / 100,
                 ]);
 
-                $product->decrement('stock_quantity', $quantity);
+                // VARIANT: the stock of a variant line comes from the variant
+                if ($variant) {
+                    $variant->decrement('stock_quantity', $quantity);
+                } else {
+                    $product->decrement('stock_quantity', $quantity);
+                }
             }
 
             // 10. The first entry of the order's status history
@@ -171,6 +222,23 @@ class CheckoutService
 
             return [$order->load(['items', 'payments']), true];
         });
+    }
+
+    // "M / Black": the chosen values, for messages
+    private function variantLabel(ProductVariant $variant): string
+    {
+        return $variant->values->pluck('value')->implode(' / ');
+    }
+
+    // The options as they are at this moment, kept inside the order item
+    private function variantSnapshot(ProductVariant $variant): array
+    {
+        return $variant->values->map(fn($value) => [
+            'attribute'    => $value->attribute->name,
+            'attribute_km' => $value->attribute->name_km,
+            'value'        => $value->value,
+            'value_km'     => $value->value_km,
+        ])->values()->all();
     }
 
     // A unique number for one payment request, e.g. PAY-K7M2QX9TB4NV3A

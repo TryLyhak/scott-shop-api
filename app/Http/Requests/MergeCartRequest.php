@@ -18,6 +18,7 @@ class MergeCartRequest extends FormRequest
             // The visitor's browser cart, at most 50 lines
             'items'              => ['required', 'array', 'min:1', 'max:50'],
             'items.*.product_id' => ['required', 'integer', 'min:1'],
+            'items.*.variant_id' => ['nullable', 'integer', 'min:1'],
             // The browser may hold any number: the service caps it at the stock and at 20
             'items.*.quantity'   => ['required', 'integer', 'min:1', 'max:1000'],
         ];

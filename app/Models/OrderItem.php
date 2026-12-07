@@ -10,8 +10,10 @@ class OrderItem extends Model
     protected $fillable = [
         'order_id',
         'product_id',
+        'variant_id',
         'product_name',
         'product_sku',
+        'variant_options',
         'unit_price',
         'quantity',
         'line_total',
@@ -20,8 +22,9 @@ class OrderItem extends Model
     protected function casts(): array
     {
         return [
-            'unit_price' => 'decimal:2',
-            'line_total' => 'decimal:2',
+            'unit_price'      => 'decimal:2',
+            'line_total'      => 'decimal:2',
+            'variant_options' => 'array', // stored as JSON, used as a PHP array
         ];
     }
 
@@ -33,5 +36,11 @@ class OrderItem extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    // The variant that was bought (null if it was deleted since, or if the product has none)
+    public function variant(): BelongsTo
+    {
+        return $this->belongsTo(ProductVariant::class, 'variant_id');
     }
 }

@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use App\Models\ProductVariant;
 
 class OrderService
 {
@@ -191,7 +192,8 @@ class OrderService
     {
         $from = $order->status;
 
-        // Lock the product rows in id order, which avoids deadlocks
+        // Lock the product rows, then the variant rows, each in id order (avoids deadlocks).
+        // Checkout locks in the same order.
         $items = $order->items()->get();
         $products = Product::whereIn('id', $items->pluck('product_id'))
             ->orderBy('id')
@@ -199,8 +201,20 @@ class OrderService
             ->get()
             ->keyBy('id');
 
+        $variants = ProductVariant::whereIn('id', $items->pluck('variant_id')->filter())
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('id');
+
         foreach ($items as $item) {
-            $products->get($item->product_id)?->increment('stock_quantity', $item->quantity);
+            if ($item->variant_options !== null) {
+                // A variant line: the stock goes back to the variant.
+                // If the variant was deleted since, there is nothing to put it back to.
+                $variants->get($item->variant_id)?->increment('stock_quantity', $item->quantity);
+            } else {
+                $products->get($item->product_id)?->increment('stock_quantity', $item->quantity);
+            }
         }
 
         $order->update([

@@ -27,7 +27,14 @@ class CartController extends Controller
         $product = Product::findOrFail($request->validated('product_id'));
         $quantity = (int) ($request->validated('quantity') ?? 1);
 
-        [, $created] = $carts->addItem($request->user(), $product, $quantity);
+        $variantId = $request->validated('variant_id');
+
+        [, $created] = $carts->addItem(
+            $request->user(),
+            $product,
+            $quantity,
+            $variantId !== null ? (int) $variantId : null,
+        );
 
         // Return the whole cart again, so the app can redraw it with the new totals
         return response()->json([

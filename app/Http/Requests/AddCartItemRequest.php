@@ -16,6 +16,8 @@ class AddCartItemRequest extends FormRequest
     {
         return [
             'product_id' => ['required', 'integer', 'exists:products,id'],
+            // Required for products with variants. The service checks that it belongs to the product.
+            'variant_id' => ['nullable', 'integer', 'min:1'],
             // Optional: adding without a quantity means 1
             'quantity'   => ['nullable', 'integer', 'min:1', 'max:20'],
         ];
