@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Cart;
 use App\Models\Order;
+use App\Models\Payment;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
@@ -19,6 +20,7 @@ class CheckoutService
         private DeliveryService $delivery,
         private PaymentManager $payments,
         private CouponService $coupons,
+        private FlashSaleService $flashSales,
     ) {}
 
     // Returns [order, created]. "created" is false when this exact checkout was already processed.
@@ -68,6 +70,9 @@ class CheckoutService
                 ->get()
                 ->keyBy('id');
 
+            // FLASH SALE: which products are in a live flash sale at this very moment
+            $products->load(FlashSaleService::RELATION);
+
             // VARIANT: lock the variant rows too (also in id order), with their options for the snapshot
             $variants = ProductVariant::whereIn('id', $items->pluck('variant_id')->filter())
                 ->orderBy('id')
@@ -81,29 +86,33 @@ class CheckoutService
             foreach ($items as $item) {
                 $product = $products->get($item->product_id);
                 $variant = $item->variant_id ? $variants->get($item->variant_id) : null;
-                $name    = $product?->name ?? 'A product';
+                $name = $product?->name ?? 'A product';
 
                 if (! $product || $product->status !== 'active') {
                     $problems[] = "{$name} is no longer available.";
+
                     continue;
                 }
 
                 // VARIANT: a product with variants needs a valid, active variant on every line
                 if ($product->has_variants && ! $variant) {
                     $problems[] = "{$name}: please choose your options again.";
+
                     continue;
                 }
 
                 if ($item->variant_id && (! $variant || $variant->product_id !== $product->id)) {
                     $problems[] = "{$name} is no longer available.";
+
                     continue;
                 }
 
                 if ($variant) {
-                    $name .= ' (' . $this->variantLabel($variant) . ')';
+                    $name .= ' ('.$this->variantLabel($variant).')';
 
                     if (! $variant->is_active) {
                         $problems[] = "{$name} is no longer available.";
+
                         continue;
                     }
                 }
@@ -116,7 +125,7 @@ class CheckoutService
                 } elseif ($item->quantity > $stock) {
                     $problems[] = "Only {$stock} of {$name} in stock.";
                 } elseif ($item->quantity > CartService::MAX_PER_ITEM) {
-                    $problems[] = 'You can order at most ' . CartService::MAX_PER_ITEM . " of {$name}.";
+                    $problems[] = 'You can order at most '.CartService::MAX_PER_ITEM." of {$name}.";
                 }
             }
 
@@ -124,25 +133,25 @@ class CheckoutService
                 throw ValidationException::withMessages(['cart' => $problems]);
             }
 
-            // 6. Work out the money in whole cents, using the prices right now
+            // 6. Work out the money in whole cents, using the prices right now.
+            // A flash sale that ended a second ago no longer counts: the server's clock decides.
             $subtotalCents = 0;
             $lines = [];
             foreach ($items as $item) {
                 $product = $products->get($item->product_id);
                 $variant = $item->variant_id ? $variants->get($item->variant_id) : null;
 
-                // VARIANT: the variant's own price wins (it reads the product price from this relation)
-                $variant?->setRelation('product', $product);
-                $unitPrice = $variant ? $variant->current_price : $product->current_price;
-
-                $unitCents = (int) round($unitPrice * 100);
+                // FLASH SALE: the same price rule as the cart (variant price, sale price or flash price)
+                $price = $this->flashSales->priceFor($product, $variant);
+                $unitCents = $price['unit_cents'];
                 $lineCents = $unitCents * $item->quantity;
 
                 $subtotalCents += $lineCents;
-                $lines[] = [$product, $variant, $item->quantity, $unitCents, $lineCents];
+                $lines[] = [$product, $variant, $item->quantity, $unitCents, $lineCents, $price['flash_sale']];
             }
 
             // 6b. The coupon (optional). The server works out the discount, never the browser.
+            // The subtotal already uses the flash prices, so the coupon is taken from what is really paid.
             $coupon = null;
             $discountCents = 0;
 
@@ -168,40 +177,42 @@ class CheckoutService
             // 8. Create the order, with a copy of the delivery address.
             // An online order must be paid within a time window, or it is cancelled automatically.
             $order = Order::create([
-                'order_number'          => Order::generateNumber(),
-                'user_id'               => $user->id,
-                'status'                => 'pending',
-                'payment_method'        => $data['payment_method'],
-                'payment_status'        => 'pending',
-                'payment_expires_at'    => $isOnline ? now()->addMinutes(config('payments.window_minutes')) : null,
-                'subtotal'              => $subtotalCents / 100,
-                'delivery_fee'          => $feeCents / 100,
-                'discount_total'        => $discountCents / 100,
-                'coupon_id'             => $coupon?->id,
-                'coupon_code'           => $coupon?->code,
-                'total'                 => $totalCents / 100,
-                'shipping_name'         => $address->recipient_name,
-                'shipping_phone'        => $address->phone,
-                'shipping_province'     => $address->province,
-                'shipping_district'     => $address->district,
+                'order_number' => Order::generateNumber(),
+                'user_id' => $user->id,
+                'status' => 'pending',
+                'payment_method' => $data['payment_method'],
+                'payment_status' => 'pending',
+                'payment_expires_at' => $isOnline ? now()->addMinutes(config('payments.window_minutes')) : null,
+                'subtotal' => $subtotalCents / 100,
+                'delivery_fee' => $feeCents / 100,
+                'discount_total' => $discountCents / 100,
+                'coupon_id' => $coupon?->id,
+                'coupon_code' => $coupon?->code,
+                'total' => $totalCents / 100,
+                'shipping_name' => $address->recipient_name,
+                'shipping_phone' => $address->phone,
+                'shipping_province' => $address->province,
+                'shipping_district' => $address->district,
                 'shipping_address_line' => $address->address_line,
-                'delivery_zone'         => $quote['zone'],
-                'customer_note'         => $data['customer_note'] ?? null,
-                'idempotency_key'       => $data['idempotency_key'],
+                'delivery_zone' => $quote['zone'],
+                'customer_note' => $data['customer_note'] ?? null,
+                'idempotency_key' => $data['idempotency_key'],
             ]);
 
             // 9. Copy each product into the order and deduct its stock
-            foreach ($lines as [$product, $variant, $quantity, $unitCents, $lineCents]) {
+            foreach ($lines as [$product, $variant, $quantity, $unitCents, $lineCents, $flashSale]) {
                 $order->items()->create([
-                    'product_id'      => $product->id,
+                    'product_id' => $product->id,
                     // VARIANT: a copy of what was bought, so later changes do not rewrite old orders
-                    'variant_id'      => $variant?->id,
-                    'product_name'    => $product->name,
-                    'product_sku'     => $variant ? $variant->sku : $product->sku,
+                    'variant_id' => $variant?->id,
+                    'product_name' => $product->name,
+                    'product_sku' => $variant ? $variant->sku : $product->sku,
                     'variant_options' => $variant ? $this->variantSnapshot($variant) : null,
-                    'unit_price'      => $unitCents / 100,
-                    'quantity'        => $quantity,
-                    'line_total'      => $lineCents / 100,
+                    // FLASH SALE: the campaign that gave this price (null = normal price)
+                    'flash_sale_id' => $flashSale?->id,
+                    'unit_price' => $unitCents / 100,
+                    'quantity' => $quantity,
+                    'line_total' => $lineCents / 100,
                 ]);
 
                 // VARIANT: the stock of a variant line comes from the variant
@@ -219,16 +230,16 @@ class CheckoutService
             // 10. The first entry of the order's status history
             $order->statusHistories()->create([
                 'to_status' => 'pending',
-                'note'      => 'Order placed',
+                'note' => 'Order placed',
             ]);
 
             // 11. The pending payment. Online payments get our own reference and the QR text.
             $payment = $order->payments()->create([
-                'method'             => $data['payment_method'],
-                'status'             => 'pending',
-                'amount'             => $totalCents / 100,
+                'method' => $data['payment_method'],
+                'status' => 'pending',
+                'amount' => $totalCents / 100,
                 'merchant_reference' => $isOnline ? $this->newMerchantReference() : null,
-                'is_sandbox'         => $isOnline && $gateway->isSandbox(),
+                'is_sandbox' => $isOnline && $gateway->isSandbox(),
             ]);
 
             if ($isOnline) {
@@ -251,11 +262,11 @@ class CheckoutService
     // The options as they are at this moment, kept inside the order item
     private function variantSnapshot(ProductVariant $variant): array
     {
-        return $variant->values->map(fn($value) => [
-            'attribute'    => $value->attribute->name,
+        return $variant->values->map(fn ($value) => [
+            'attribute' => $value->attribute->name,
             'attribute_km' => $value->attribute->name_km,
-            'value'        => $value->value,
-            'value_km'     => $value->value_km,
+            'value' => $value->value,
+            'value_km' => $value->value_km,
         ])->values()->all();
     }
 
@@ -263,8 +274,8 @@ class CheckoutService
     private function newMerchantReference(): string
     {
         do {
-            $reference = 'PAY-' . Str::upper(Str::random(14));
-        } while (\App\Models\Payment::where('merchant_reference', $reference)->exists());
+            $reference = 'PAY-'.Str::upper(Str::random(14));
+        } while (Payment::where('merchant_reference', $reference)->exists());
 
         return $reference;
     }

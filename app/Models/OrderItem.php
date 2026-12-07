@@ -14,6 +14,7 @@ class OrderItem extends Model
         'product_name',
         'product_sku',
         'variant_options',
+        'flash_sale_id',
         'unit_price',
         'quantity',
         'line_total',
@@ -22,8 +23,8 @@ class OrderItem extends Model
     protected function casts(): array
     {
         return [
-            'unit_price'      => 'decimal:2',
-            'line_total'      => 'decimal:2',
+            'unit_price' => 'decimal:2',
+            'line_total' => 'decimal:2',
             'variant_options' => 'array', // stored as JSON, used as a PHP array
         ];
     }

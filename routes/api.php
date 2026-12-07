@@ -1,33 +1,34 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AddressController;
+use App\Http\Controllers\Api\V1\Admin\AttributeController;
+use App\Http\Controllers\Api\V1\Admin\AttributeValueController;
+use App\Http\Controllers\Api\V1\Admin\AuditLogController;
+use App\Http\Controllers\Api\V1\Admin\CategoryController as AdminCategoryController;
+use App\Http\Controllers\Api\V1\Admin\CouponController as AdminCouponController;
+use App\Http\Controllers\Api\V1\Admin\CustomerController;
 use App\Http\Controllers\Api\V1\Admin\DashboardController;
 use App\Http\Controllers\Api\V1\Admin\DeliveryZoneController as AdminDeliveryZoneController;
+use App\Http\Controllers\Api\V1\Admin\FlashSaleController as AdminFlashSaleController;
 use App\Http\Controllers\Api\V1\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Api\V1\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Api\V1\Admin\ProductImageController;
+use App\Http\Controllers\Api\V1\Admin\ProductVariantController;
+use App\Http\Controllers\Api\V1\Admin\ReviewController as AdminReviewController;
+use App\Http\Controllers\Api\V1\Admin\RoleController;
+use App\Http\Controllers\Api\V1\Admin\StaffController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CartController;
 use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\CheckoutController;
 use App\Http\Controllers\Api\V1\DeliveryController;
+use App\Http\Controllers\Api\V1\FlashSaleController;
 use App\Http\Controllers\Api\V1\OrderController;
 use App\Http\Controllers\Api\V1\PaymentController;
 use App\Http\Controllers\Api\V1\ProductController;
-use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\Api\V1\Admin\CategoryController as AdminCategoryController;
-use App\Http\Controllers\Api\V1\Admin\CustomerController;
-use App\Http\Controllers\Api\V1\Admin\StaffController;
-use App\Http\Controllers\Api\V1\Admin\RoleController;
-use App\Http\Controllers\Api\V1\Admin\AuditLogController;
-use App\Http\Controllers\Api\V1\WishlistController;
 use App\Http\Controllers\Api\V1\ReviewController;
-use App\Http\Controllers\Api\V1\Admin\ReviewController as AdminReviewController;
-use App\Http\Controllers\Api\V1\Admin\AttributeController;
-use App\Http\Controllers\Api\V1\Admin\AttributeValueController;
-use App\Http\Controllers\Api\V1\Admin\ProductVariantController;
-use App\Http\Controllers\Api\V1\Admin\CouponController as AdminCouponController;
-
+use App\Http\Controllers\Api\V1\WishlistController;
+use Illuminate\Support\Facades\Route;
 
 // All our API routes will live under /api/v1/...
 Route::prefix('v1')->group(function () {
@@ -106,6 +107,9 @@ Route::prefix('v1')->group(function () {
     Route::get('/products/{slug}', [ProductController::class, 'show']);
     // The approved reviews of a product (public)
     Route::get('/products/{slug}/reviews', [ReviewController::class, 'index']);
+
+    // The flash sales running right now, with their products and end time (public)
+    Route::get('/flash-sales/active', [FlashSaleController::class, 'active']);
 
     // TEMPORARY TEST: remove after checking the three results
     // Route::get('/admin/test', function () {
@@ -229,5 +233,17 @@ Route::prefix('v1')->group(function () {
         Route::delete('/coupons/{coupon}', [AdminCouponController::class, 'destroy'])
             ->middleware('permission:promotions.manage')
             ->whereNumber('coupon');
+
+        // Flash sales (the Store Manager and the Super Admin)
+        Route::middleware('permission:promotions.manage')->group(function () {
+            Route::get('/flash-sales', [AdminFlashSaleController::class, 'index']);
+            Route::post('/flash-sales', [AdminFlashSaleController::class, 'store']);
+            Route::get('/flash-sales/{flashSale}', [AdminFlashSaleController::class, 'show'])
+                ->whereNumber('flashSale');
+            Route::patch('/flash-sales/{flashSale}', [AdminFlashSaleController::class, 'update'])
+                ->whereNumber('flashSale');
+            Route::delete('/flash-sales/{flashSale}', [AdminFlashSaleController::class, 'destroy'])
+                ->whereNumber('flashSale');
+        });
     });
 });

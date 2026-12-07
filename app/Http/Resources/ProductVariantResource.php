@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\AttributeValue;
+use App\Services\FlashSaleService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -18,14 +19,18 @@ class ProductVariantResource extends JsonResource
             default => 'in_stock',
         };
 
+        // The price right now, decided by the server: normal price, sale price or flash price
+        $price = app(FlashSaleService::class)->priceFor($this->product, $this->resource);
+
         return [
             'id' => $this->id,
             'sku' => $this->sku,
             // The normal price (the product price when the variant has none of its own)
             'price' => $this->effective_price,
             'sale_price' => $this->on_sale ? (float) $this->sale_price : null,
-            'current_price' => $this->current_price,
-            'on_sale' => $this->on_sale,
+            'current_price' => (float) ($price['unit_cents'] / 100),
+            'on_sale' => $this->on_sale || $price['flash_sale'] !== null,
+            'flash_sale' => FlashSaleService::summary($price['flash_sale']),
             'stock_status' => $stockStatus,
             'is_active' => $this->is_active,
             'options' => $this->values->map(fn (AttributeValue $value) => [

@@ -7,6 +7,7 @@ use App\Http\Requests\ProductIndexRequest;
 use App\Http\Resources\ProductResource;
 use App\Models\Category;
 use App\Models\Product;
+use App\Services\FlashSaleService;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class ProductController extends Controller
@@ -17,7 +18,7 @@ class ProductController extends Controller
         $filters = $request->validated();
 
         // Start with active products only, and load each category in one extra query
-        $query = Product::query()->active()->with(['category', 'images', 'variants.values.attribute']);
+        $query = Product::query()->active()->with(['category', 'images', 'variants.values.attribute', FlashSaleService::RELATION]);
 
         // Search in the English name, Khmer name and brand
         if (! empty($filters['search'])) {
@@ -52,9 +53,9 @@ class ProductController extends Controller
 
         // Sorting (newest is the default)
         match ($filters['sort'] ?? 'newest') {
-            'price_asc'  => $query->orderByRaw('COALESCE(sale_price, price) asc'),
+            'price_asc' => $query->orderByRaw('COALESCE(sale_price, price) asc'),
             'price_desc' => $query->orderByRaw('COALESCE(sale_price, price) desc'),
-            default      => $query->orderByDesc('created_at')->orderByDesc('id'),
+            default => $query->orderByDesc('created_at')->orderByDesc('id'),
         };
 
         // Pagination: 12 per page by default, never more than 50
@@ -69,14 +70,14 @@ class ProductController extends Controller
         // Only active products; firstOrFail() gives a 404 if none matches
         $product = Product::query()
             ->active()
-            ->with('category', 'images', 'variants.values.attribute')
+            ->with('category', 'images', 'variants.values.attribute', FlashSaleService::RELATION)
             ->where('slug', $slug)
             ->firstOrFail();
 
         // Up to 4 other active products from the same category
         $related = Product::query()
             ->active()
-            ->with('category', 'images', 'variants.values.attribute')
+            ->with('category', 'images', 'variants.values.attribute', FlashSaleService::RELATION)
             ->where('category_id', $product->category_id)
             ->where('id', '!=', $product->id)
             ->latest()

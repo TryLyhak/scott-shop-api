@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Models\AttributeValue;
 use App\Models\ProductVariant;
+use App\Services\FlashSaleService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Collection;
@@ -15,11 +16,14 @@ class ProductResource extends JsonResource
     {
         $onSale = $this->sale_price !== null && $this->sale_price < $this->price;
 
+        // The price right now, decided by the server: normal price, sale price or flash price
+        $price = app(FlashSaleService::class)->priceFor($this->resource);
+
         // Simple availability label, from the product's own stock
         $stockStatus = match (true) {
-            $this->stock_quantity <= 0                          => 'out_of_stock',
+            $this->stock_quantity <= 0 => 'out_of_stock',
             $this->stock_quantity <= $this->low_stock_threshold => 'low_stock',
-            default                                             => 'in_stock',
+            default => 'in_stock',
         };
 
         // A product with variants is in stock when at least one active variant has stock
@@ -31,33 +35,35 @@ class ProductResource extends JsonResource
         }
 
         // The main image: the one marked is_main, otherwise the first one
-        $images    = $this->relationLoaded('images') ? $this->images : collect();
+        $images = $this->relationLoaded('images') ? $this->images : collect();
         $mainImage = $images->firstWhere('is_main', true) ?? $images->first();
 
         return [
-            'id'             => $this->id,
-            'name'           => $this->name,
-            'name_km'        => $this->name_km,
-            'slug'           => $this->slug,
-            'description'    => $this->description,
+            'id' => $this->id,
+            'name' => $this->name,
+            'name_km' => $this->name_km,
+            'slug' => $this->slug,
+            'description' => $this->description,
             'description_km' => $this->description_km,
-            'brand'          => $this->brand,
-            'price'          => (float) $this->price,
-            'sale_price'     => $this->sale_price !== null ? (float) $this->sale_price : null,
-            // The price the customer pays right now
-            'current_price'  => (float) ($onSale ? $this->sale_price : $this->price),
-            'on_sale'        => $onSale,
-            'stock_status'   => $stockStatus,
-            'has_variants'   => $this->has_variants,
+            'brand' => $this->brand,
+            'price' => (float) $this->price,
+            'sale_price' => $this->sale_price !== null ? (float) $this->sale_price : null,
+            // The price the customer pays right now (a live flash sale is already included)
+            'current_price' => (float) ($price['unit_cents'] / 100),
+            'on_sale' => $onSale || $price['flash_sale'] !== null,
+            // {id, name, ends_at} while a flash sale gives this price, otherwise null
+            'flash_sale' => FlashSaleService::summary($price['flash_sale']),
+            'stock_status' => $stockStatus,
+            'has_variants' => $this->has_variants,
             // Only for products with variants: every variant, and the choices to show (Size: S, M...)
-            'variants'       => $this->when($this->has_variants, fn () => ProductVariantResource::collection($variants)),
-            'options'        => $this->when($this->has_variants, fn () => $this->availableOptions($variants)),
-            'is_featured'    => $this->is_featured,
+            'variants' => $this->when($this->has_variants, fn () => ProductVariantResource::collection($variants)),
+            'options' => $this->when($this->has_variants, fn () => $this->availableOptions($variants)),
+            'is_featured' => $this->is_featured,
             'rating_average' => round((float) $this->rating_average, 1),
-            'reviews_count'  => (int) $this->reviews_count,
-            'main_image'     => $mainImage ? asset('storage/' . $mainImage->path) : null,
-            'images'         => ProductImageResource::collection($this->whenLoaded('images')),
-            'category'       => new CategoryResource($this->whenLoaded('category')),
+            'reviews_count' => (int) $this->reviews_count,
+            'main_image' => $mainImage ? asset('storage/'.$mainImage->path) : null,
+            'images' => ProductImageResource::collection($this->whenLoaded('images')),
+            'category' => new CategoryResource($this->whenLoaded('category')),
         ];
     }
 
@@ -92,13 +98,13 @@ class ProductResource extends JsonResource
                 $attribute = $values->first()->attribute;
 
                 return [
-                    'id'      => $attribute->id,
-                    'name'    => $attribute->name,
+                    'id' => $attribute->id,
+                    'name' => $attribute->name,
                     'name_km' => $attribute->name_km,
-                    'slug'    => $attribute->slug,
-                    'values'  => $values->sortBy('id')->map(fn (AttributeValue $value) => [
-                        'id'       => $value->id,
-                        'value'    => $value->value,
+                    'slug' => $attribute->slug,
+                    'values' => $values->sortBy('id')->map(fn (AttributeValue $value) => [
+                        'id' => $value->id,
+                        'value' => $value->value,
                         'value_km' => $value->value_km,
                     ])->values()->all(),
                 ];

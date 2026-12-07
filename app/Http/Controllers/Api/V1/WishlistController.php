@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\ProductResource;
 use App\Models\Product;
 use App\Models\Wishlist;
+use App\Services\FlashSaleService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -19,14 +20,14 @@ class WishlistController extends Controller
     {
         $items = $this->wishlistOf($request)
             ->items()
-            ->with(['product.category', 'product.images'])
+            ->with(['product.category', 'product.images', 'product.'.FlashSaleService::RELATION])
             ->latest()
             ->get();
 
         // Hide products that were archived after being saved
         $products = $items
             ->pluck('product')
-            ->filter(fn(?Product $product) => $product && $product->status === 'active')
+            ->filter(fn (?Product $product) => $product && $product->status === 'active')
             ->values();
 
         return ProductResource::collection($products);

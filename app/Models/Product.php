@@ -3,10 +3,11 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Product extends Model
 {
@@ -32,10 +33,10 @@ class Product extends Model
     protected function casts(): array
     {
         return [
-            'price'        => 'decimal:2',  // always 2 decimals, e.g. "19.90"
-            'sale_price'   => 'decimal:2',
+            'price' => 'decimal:2',  // always 2 decimals, e.g. "19.90"
+            'sale_price' => 'decimal:2',
             'has_variants' => 'boolean',
-            'is_featured'  => 'boolean',
+            'is_featured' => 'boolean',
         ];
     }
 
@@ -50,6 +51,7 @@ class Product extends Model
     {
         return $query->where('status', 'active');
     }
+
     // The price the customer pays right now: the sale price if there is a valid one
     protected function currentPrice(): Attribute
     {
@@ -59,10 +61,20 @@ class Product extends Model
             return (float) ($onSale ? $this->sale_price : $this->price);
         });
     }
+
     // All images of this product, in gallery order
     public function images(): HasMany
     {
         return $this->hasMany(ProductImage::class)->orderBy('sort_order');
+    }
+
+    // This product's line in the flash sale that is running right now (null when there is none).
+    // A product can only be in one live sale at a time, so there is at most one.
+    // Eager-load it with ->with('liveFlashSaleItem.flashSale') to avoid one query per product.
+    public function liveFlashSaleItem(): HasOne
+    {
+        return $this->hasOne(FlashSaleProduct::class)
+            ->whereHas('flashSale', fn (Builder $sale) => $sale->live());
     }
 
     // The buyable versions of this product (only used when has_variants is true)
@@ -71,4 +83,3 @@ class Product extends Model
         return $this->hasMany(ProductVariant::class)->orderBy('id');
     }
 }
-

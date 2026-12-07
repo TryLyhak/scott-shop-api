@@ -526,7 +526,7 @@ class ProductVariantTest extends TestCase
         // Never the exact stock or other internal data
         foreach ($response->json('data.variants') as $variant) {
             $this->assertSame(
-                ['id', 'sku', 'price', 'sale_price', 'current_price', 'on_sale', 'stock_status', 'is_active', 'options'],
+                ['id', 'sku', 'price', 'sale_price', 'current_price', 'on_sale', 'flash_sale', 'stock_status', 'is_active', 'options'],
                 array_keys($variant)
             );
         }

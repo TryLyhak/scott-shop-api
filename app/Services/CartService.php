@@ -13,6 +13,8 @@ use Illuminate\Validation\ValidationException;
 
 class CartService
 {
+    public function __construct(private FlashSaleService $flashSales) {}
+
     // The most of one product (or one variant) a customer can have in the cart
     public const MAX_PER_ITEM = 20;
 
@@ -48,7 +50,7 @@ class CartService
             $item = $cart->items()->create([
                 'product_id' => $product->id,
                 'variant_id' => $variant?->id,
-                'quantity'   => $newTotal,
+                'quantity' => $newTotal,
             ]);
 
             return [$item, true];
@@ -90,7 +92,7 @@ class CartService
         foreach ($incoming as $line) {
             $productId = (int) $line['product_id'];
             $variantId = isset($line['variant_id']) ? (int) $line['variant_id'] : null;
-            $key       = $productId . '-' . ($variantId ?? 0);
+            $key = $productId.'-'.($variantId ?? 0);
 
             $wanted[$key] ??= ['product_id' => $productId, 'variant_id' => $variantId, 'quantity' => 0];
             $wanted[$key]['quantity'] += (int) $line['quantity'];
@@ -104,26 +106,28 @@ class CartService
 
             // The existing lines, found by product + variant
             $existing = $cart->items()->get()->keyBy(
-                fn(CartItem $item) => $item->product_id . '-' . ($item->variant_id ?? 0)
+                fn (CartItem $item) => $item->product_id.'-'.($item->variant_id ?? 0)
             );
 
-            $merged   = 0;   // lines that were added or changed
+            $merged = 0;   // lines that were added or changed
             $adjusted = [];  // lines where the quantity had to be reduced
-            $skipped  = [];  // lines that could not be merged, with the reason
+            $skipped = [];  // lines that could not be merged, with the reason
 
             foreach ($wanted as $key => $line) {
                 $productId = $line['product_id'];
                 $variantId = $line['variant_id'];
-                $quantity  = $line['quantity'];
-                $product   = $products->get($productId);
+                $quantity = $line['quantity'];
+                $product = $products->get($productId);
 
                 if (! $product) {
                     $skipped[] = $this->lineInfo($productId, $variantId, ['reason' => 'not_found']);
+
                     continue;
                 }
 
                 if ($product->status !== 'active') {
                     $skipped[] = $this->lineInfo($productId, $variantId, ['reason' => 'unavailable']);
+
                     continue;
                 }
 
@@ -132,22 +136,26 @@ class CartService
                 if ($product->has_variants) {
                     if ($variantId === null) {
                         $skipped[] = $this->lineInfo($productId, $variantId, ['reason' => 'variant_required']);
+
                         continue;
                     }
 
                     $variant = $variants->get($variantId);
                     if (! $variant || $variant->product_id !== $product->id) {
                         $skipped[] = $this->lineInfo($productId, $variantId, ['reason' => 'not_found']);
+
                         continue;
                     }
 
                     if (! $variant->is_active) {
                         $skipped[] = $this->lineInfo($productId, $variantId, ['reason' => 'unavailable']);
+
                         continue;
                     }
                 } elseif ($variantId !== null) {
                     // The product has no variants, so this variant id cannot be right
                     $skipped[] = $this->lineInfo($productId, $variantId, ['reason' => 'not_found']);
+
                     continue;
                 }
 
@@ -155,16 +163,18 @@ class CartService
 
                 if ($stock <= 0) {
                     $skipped[] = $this->lineInfo($productId, $variantId, ['reason' => 'out_of_stock']);
+
                     continue;
                 }
 
-                $current  = $existing->get($key)?->quantity ?? 0;
-                $limit    = min($stock, self::MAX_PER_ITEM);
+                $current = $existing->get($key)?->quantity ?? 0;
+                $limit = min($stock, self::MAX_PER_ITEM);
                 $newTotal = min($current + $quantity, $limit);
 
                 // Already at the limit: nothing to add
                 if ($newTotal <= $current) {
                     $skipped[] = $this->lineInfo($productId, $variantId, ['reason' => 'at_limit']);
+
                     continue;
                 }
 
@@ -174,7 +184,7 @@ class CartService
                     $cart->items()->create([
                         'product_id' => $productId,
                         'variant_id' => $variant?->id,
-                        'quantity'   => $newTotal,
+                        'quantity' => $newTotal,
                     ]);
                 }
 
@@ -184,7 +194,7 @@ class CartService
                 if ($newTotal < $current + $quantity) {
                     $adjusted[] = $this->lineInfo($productId, $variantId, [
                         'requested' => $quantity,
-                        'added'     => $newTotal - $current,
+                        'added' => $newTotal - $current,
                     ]);
                 }
             }
@@ -198,13 +208,16 @@ class CartService
     {
         // A customer without a cart simply has no items
         $items = $cart
-            ? $cart->items()->with(['product.images', 'variant.values.attribute'])->orderBy('id')->get()
+            ? $cart->items()
+                ->with(['product.images', 'product.'.FlashSaleService::RELATION, 'variant.values.attribute'])
+                ->orderBy('id')
+                ->get()
             : collect();
 
         $subtotalCents = 0;   // money is added up in whole cents to avoid rounding errors
-        $itemsCount    = 0;
-        $hasIssues     = false;
-        $lines         = [];
+        $itemsCount = 0;
+        $hasIssues = false;
+        $lines = [];
 
         foreach ($items as $item) {
             $product = $item->product;
@@ -215,9 +228,9 @@ class CartService
 
             [$issue, $available] = $this->stockCheck($item->quantity, $product, $variant);
 
-            // The variant's own price wins when the line has a variant
-            $unitPrice = $variant ? $variant->current_price : $product->current_price;
-            $unitCents = (int) round($unitPrice * 100);
+            // The server decides the unit price: variant or product price, sale price or flash price
+            $price = $this->flashSales->priceFor($product, $variant);
+            $unitCents = $price['unit_cents'];
             $lineCents = $unitCents * $item->quantity;
 
             // Only lines without a problem count towards the subtotal
@@ -230,22 +243,24 @@ class CartService
             $itemsCount += $item->quantity;
 
             $lines[] = [
-                'id'                 => $item->id,
-                'quantity'           => $item->quantity,
-                'unit_price'         => $unitCents / 100,
-                'line_total'         => $lineCents / 100,
-                'issue'              => $issue,
+                'id' => $item->id,
+                'quantity' => $item->quantity,
+                'unit_price' => $unitCents / 100,
+                'line_total' => $lineCents / 100,
+                // {id, name, ends_at} when a flash sale gives this price, otherwise null
+                'flash_sale' => FlashSaleService::summary($price['flash_sale']),
+                'issue' => $issue,
                 'available_quantity' => $available,
-                'product'            => (new ProductResource($product))->resolve(),
-                'variant'            => $variant ? $this->variantData($variant) : null,
+                'product' => (new ProductResource($product))->resolve(),
+                'variant' => $variant ? $this->variantData($variant) : null,
             ];
         }
 
         return [
-            'items'       => $lines,
+            'items' => $lines,
             'items_count' => $itemsCount,
-            'subtotal'    => $subtotalCents / 100,
-            'has_issues'  => $hasIssues,
+            'subtotal' => $subtotalCents / 100,
+            'has_issues' => $hasIssues,
         ];
     }
 
@@ -289,7 +304,7 @@ class CartService
     {
         return CartItem::query()
             ->with(['product', 'variant'])
-            ->whereHas('cart', fn($query) => $query->where('user_id', $user->id))
+            ->whereHas('cart', fn ($query) => $query->where('user_id', $user->id))
             ->findOrFail($itemId);
     }
 
@@ -338,7 +353,7 @@ class CartService
 
         if ($newTotal > self::MAX_PER_ITEM) {
             throw ValidationException::withMessages([
-                'quantity' => 'You can order at most ' . self::MAX_PER_ITEM . ' of one product.',
+                'quantity' => 'You can order at most '.self::MAX_PER_ITEM.' of one product.',
             ]);
         }
     }
@@ -376,15 +391,15 @@ class CartService
     private function variantData(ProductVariant $variant): array
     {
         return [
-            'id'      => $variant->id,
-            'sku'     => $variant->sku,
-            'options' => $variant->values->map(fn($value) => [
+            'id' => $variant->id,
+            'sku' => $variant->sku,
+            'options' => $variant->values->map(fn ($value) => [
                 'attribute_id' => $value->attribute_id,
-                'attribute'    => $value->attribute->name,
+                'attribute' => $value->attribute->name,
                 'attribute_km' => $value->attribute->name_km,
-                'value_id'     => $value->id,
-                'value'        => $value->value,
-                'value_km'     => $value->value_km,
+                'value_id' => $value->id,
+                'value' => $value->value,
+                'value_km' => $value->value_km,
             ])->values()->all(),
         ];
     }
