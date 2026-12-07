@@ -44,6 +44,8 @@ class Order extends Model
         'discount_total',
         'coupon_id',
         'coupon_code',
+        'loyalty_points_used',
+        'loyalty_discount',
         'total',
         'shipping_name',
         'shipping_phone',
@@ -58,10 +60,12 @@ class Order extends Model
     protected function casts(): array
     {
         return [
-            'subtotal'       => 'decimal:2',
-            'delivery_fee'   => 'decimal:2',
+            'subtotal' => 'decimal:2',
+            'delivery_fee' => 'decimal:2',
             'discount_total' => 'decimal:2',
-            'total'          => 'decimal:2',
+            'total' => 'decimal:2',
+            'loyalty_points_used' => 'integer',
+            'loyalty_discount' => 'decimal:2',
             'payment_expires_at' => 'datetime',
         ];
     }
@@ -70,7 +74,7 @@ class Order extends Model
     public static function generateNumber(): string
     {
         do {
-            $number = 'SS-' . now()->format('Ymd') . '-' . Str::upper(Str::random(6));
+            $number = 'SS-'.now()->format('Ymd').'-'.Str::upper(Str::random(6));
         } while (static::where('order_number', $number)->exists());
 
         return $number;
@@ -95,5 +99,11 @@ class Order extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class);
+    }
+
+    // The points rows of this order (earned, redeemed, refunded, reversed)
+    public function loyaltyTransactions(): HasMany
+    {
+        return $this->hasMany(LoyaltyTransaction::class);
     }
 }

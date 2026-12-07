@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\Admin\AuditLogController;
 use App\Http\Controllers\Api\V1\Admin\CategoryController as AdminCategoryController;
 use App\Http\Controllers\Api\V1\Admin\CouponController as AdminCouponController;
 use App\Http\Controllers\Api\V1\Admin\CustomerController;
+use App\Http\Controllers\Api\V1\Admin\CustomerLoyaltyController;
 use App\Http\Controllers\Api\V1\Admin\DashboardController;
 use App\Http\Controllers\Api\V1\Admin\DeliveryZoneController as AdminDeliveryZoneController;
 use App\Http\Controllers\Api\V1\Admin\FlashSaleController as AdminFlashSaleController;
@@ -23,6 +24,7 @@ use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\CheckoutController;
 use App\Http\Controllers\Api\V1\DeliveryController;
 use App\Http\Controllers\Api\V1\FlashSaleController;
+use App\Http\Controllers\Api\V1\LoyaltyController;
 use App\Http\Controllers\Api\V1\OrderController;
 use App\Http\Controllers\Api\V1\PaymentController;
 use App\Http\Controllers\Api\V1\ProductController;
@@ -96,6 +98,9 @@ Route::prefix('v1')->group(function () {
             ->whereNumber('review')
             ->middleware('throttle:20,1');
         Route::delete('/reviews/{review}', [ReviewController::class, 'destroy'])->whereNumber('review');
+        // Loyalty points: the customer's own balance and history
+        Route::get('/loyalty', [LoyaltyController::class, 'show']);
+        Route::get('/loyalty/transactions', [LoyaltyController::class, 'transactions']);
     });
 
     // Public catalog routes
@@ -194,6 +199,14 @@ Route::prefix('v1')->group(function () {
             ->whereNumber('customer');
         Route::patch('/customers/{customer}/status', [CustomerController::class, 'updateStatus'])
             ->middleware('permission:customers.update')
+            ->whereNumber('customer');
+        // A customer's loyalty points: anyone who can see customers can read them,
+        // but only loyalty.adjust may change them (store manager, super admin)
+        Route::get('/customers/{customer}/loyalty', [CustomerLoyaltyController::class, 'index'])
+            ->middleware('permission:customers.view')
+            ->whereNumber('customer');
+        Route::post('/customers/{customer}/loyalty/adjust', [CustomerLoyaltyController::class, 'adjust'])
+            ->middleware(['permission:loyalty.adjust', 'throttle:30,1'])
             ->whereNumber('customer');
         Route::get('/staff', [StaffController::class, 'index'])
             ->middleware('permission:staff.manage');

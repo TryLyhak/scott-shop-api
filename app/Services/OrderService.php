@@ -4,23 +4,23 @@ namespace App\Services;
 
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use App\Models\ProductVariant;
 
 class OrderService
 {
     // Which status an order may move to from each status
     public const TRANSITIONS = [
-        'pending'       => ['confirmed', 'cancelled'],
-        'confirmed'     => ['processing', 'cancelled'],
-        'processing'    => ['ready_to_ship', 'cancelled'],
+        'pending' => ['confirmed', 'cancelled'],
+        'confirmed' => ['processing', 'cancelled'],
+        'processing' => ['ready_to_ship', 'cancelled'],
         'ready_to_ship' => ['shipped', 'cancelled'],
-        'shipped'       => ['delivered', 'returned'],  // returned = a failed delivery
-        'delivered'     => ['returned'],
-        'cancelled'     => [],
-        'returned'      => [],
+        'shipped' => ['delivered', 'returned'],  // returned = a failed delivery
+        'delivered' => ['returned'],
+        'cancelled' => [],
+        'returned' => [],
     ];
 
     // A customer cancels their own order. Only a pending, unpaid order can be cancelled.
@@ -88,10 +88,20 @@ class OrderService
 
             $order->statusHistories()->create([
                 'from_status' => $from,
-                'to_status'   => $newStatus,
-                'note'        => $note,
-                'changed_by'  => $staff->id,
+                'to_status' => $newStatus,
+                'note' => $note,
+                'changed_by' => $staff->id,
             ]);
+
+            // LOYALTY: a delivered order earns points (only once).
+            // A returned order gives back the points it used and takes back the points it earned.
+            $loyalty = app(LoyaltyService::class);
+            if ($newStatus === 'delivered') {
+                $loyalty->earn($order);
+            } elseif ($newStatus === 'returned') {
+                $loyalty->refundRedeemed($order);
+                $loyalty->reverseEarned($order);
+            }
 
             return $this->withDetails($order);
         });
@@ -131,7 +141,7 @@ class OrderService
             // The amount is compared in whole cents. It must be exactly the order total.
             if ((int) round($amount * 100) !== (int) round((float) $order->total * 100)) {
                 throw ValidationException::withMessages([
-                    'amount' => ['The amount must be exactly the order total: ' . number_format((float) $order->total, 2) . '.'],
+                    'amount' => ['The amount must be exactly the order total: '.number_format((float) $order->total, 2).'.'],
                 ]);
             }
 
@@ -142,10 +152,10 @@ class OrderService
                 ->first();
 
             $values = [
-                'status'       => 'paid',
-                'paid_at'      => now(),
+                'status' => 'paid',
+                'paid_at' => now(),
                 'confirmed_by' => $staff->id,
-                'note'         => $note,
+                'note' => $note,
             ];
 
             if ($payment) {
@@ -218,12 +228,15 @@ class OrderService
         }
 
         $order->update([
-            'status'         => 'cancelled',
+            'status' => 'cancelled',
             'payment_status' => 'cancelled',
         ]);
 
         // The coupon use is given back, so the customer can use the coupon again
         app(CouponService::class)->release($order);
+
+        // LOYALTY: the points used on this order go back to the customer
+        app(LoyaltyService::class)->refundRedeemed($order);
 
         $order->payments()
             ->whereIn('status', ['pending', 'processing'])
@@ -231,9 +244,9 @@ class OrderService
 
         $order->statusHistories()->create([
             'from_status' => $from,
-            'to_status'   => 'cancelled',
-            'note'        => $note,
-            'changed_by'  => $changedBy,
+            'to_status' => 'cancelled',
+            'note' => $note,
+            'changed_by' => $changedBy,
         ]);
     }
 

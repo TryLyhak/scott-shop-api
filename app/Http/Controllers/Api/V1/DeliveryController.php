@@ -6,11 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\DeliveryZoneResource;
 use App\Models\DeliveryZone;
 use App\Services\CartService;
+use App\Services\CouponService;
 use App\Services\DeliveryService;
+use App\Services\LoyaltyService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
-use App\Services\CouponService;
 
 class DeliveryController extends Controller
 {
@@ -26,16 +27,18 @@ class DeliveryController extends Controller
         return DeliveryZoneResource::collection($zones);
     }
 
-    // GET /api/v1/delivery/quote?address_id=3&coupon_code=WELCOME10  (needs a login)
+    // GET /api/v1/delivery/quote?address_id=3&coupon_code=WELCOME10&redeem_points=200  (needs a login)
     public function quote(
         Request $request,
         CartService $carts,
         DeliveryService $delivery,
         CouponService $coupons,
+        LoyaltyService $loyalty,
     ): JsonResponse {
         $request->validate([
-            'address_id'  => ['required', 'integer'],
+            'address_id' => ['required', 'integer'],
             'coupon_code' => ['nullable', 'string', 'max:40'],
+            'redeem_points' => ['nullable', 'integer', 'min:0', 'max:100000000'],
         ]);
 
         // Only one of the customer's own addresses. Anyone else's gives a 404.
@@ -54,14 +57,18 @@ class DeliveryController extends Controller
             $discountCents = $result['discount_cents'];
 
             $discount = [
-                'code'        => $result['coupon']->code,
+                'code' => $result['coupon']->code,
                 'description' => $result['coupon']->description,
-                'amount'      => $discountCents / 100,
+                'amount' => $discountCents / 100,
             ];
         }
 
-        // Free delivery is judged on the amount left after the discount
-        $quote = $delivery->quote($address->province, $subtotalCents - $discountCents);
+        // Loyalty points, checked by the same rules as the checkout (after flash prices and coupon)
+        $eligibleCents = $subtotalCents - $discountCents;
+        $points = $loyalty->evaluate($request->user(), $request->integer('redeem_points'), $eligibleCents);
+
+        // Free delivery is judged on the amount left after the coupon (points do not change it)
+        $quote = $delivery->quote($address->province, $eligibleCents);
 
         if (! $quote) {
             return response()->json([
@@ -74,11 +81,16 @@ class DeliveryController extends Controller
         return response()->json([
             'data' => [
                 'address_id' => $address->id,
-                'province'   => $address->province,
-                'subtotal'   => $summary['subtotal'],
-                'discount'   => $discount, // null when no coupon was used
-                'delivery'   => $quote,
-                'total'      => ($subtotalCents - $discountCents + $feeCents) / 100,
+                'province' => $address->province,
+                'subtotal' => $summary['subtotal'],
+                'discount' => $discount, // null when no coupon was used
+                // The balance and limits for the "Use points" box, plus what is used now
+                'loyalty' => $loyalty->summaryFor($request->user(), $eligibleCents) + [
+                    'points' => $points['points'],
+                    'amount' => $points['discount_cents'] / 100,
+                ],
+                'delivery' => $quote,
+                'total' => ($eligibleCents - $points['discount_cents'] + $feeCents) / 100,
             ],
         ]);
     }

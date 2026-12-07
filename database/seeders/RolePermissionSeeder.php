@@ -12,41 +12,42 @@ class RolePermissionSeeder extends Seeder
     {
         // 1. All permissions in the system: 'name' => ['group', 'friendly name']
         $permissions = [
-            'products.view'        => ['products', 'View products'],
-            'products.create'      => ['products', 'Create products'],
-            'products.update'      => ['products', 'Update products'],
-            'products.delete'      => ['products', 'Delete products'],
+            'products.view' => ['products', 'View products'],
+            'products.create' => ['products', 'Create products'],
+            'products.update' => ['products', 'Update products'],
+            'products.delete' => ['products', 'Delete products'],
 
-            'categories.view'      => ['categories', 'View categories'],
-            'categories.create'    => ['categories', 'Create categories'],
-            'categories.update'    => ['categories', 'Update categories'],
-            'categories.delete'    => ['categories', 'Delete categories'],
+            'categories.view' => ['categories', 'View categories'],
+            'categories.create' => ['categories', 'Create categories'],
+            'categories.update' => ['categories', 'Update categories'],
+            'categories.delete' => ['categories', 'Delete categories'],
 
-            'inventory.view'       => ['inventory', 'View inventory'],
-            'inventory.update'     => ['inventory', 'Update stock'],
+            'inventory.view' => ['inventory', 'View inventory'],
+            'inventory.update' => ['inventory', 'Update stock'],
 
-            'orders.view'          => ['orders', 'View orders'],
+            'orders.view' => ['orders', 'View orders'],
             'orders.update_status' => ['orders', 'Update order status'],
-            'orders.cancel'        => ['orders', 'Cancel orders'],
+            'orders.cancel' => ['orders', 'Cancel orders'],
 
-            'customers.view'       => ['customers', 'View customers'],
-            'customers.update'     => ['customers', 'Update customers'],
+            'customers.view' => ['customers', 'View customers'],
+            'customers.update' => ['customers', 'Update customers'],
+            'loyalty.adjust' => ['customers', 'Adjust customer loyalty points'],
 
-            'payments.view'        => ['payments', 'View payments'],
-            'payments.verify'      => ['payments', 'Verify payments'],
-            'payments.refund'      => ['payments', 'Refund payments'],
+            'payments.view' => ['payments', 'View payments'],
+            'payments.verify' => ['payments', 'Verify payments'],
+            'payments.refund' => ['payments', 'Refund payments'],
 
-            'promotions.manage'    => ['promotions', 'Manage coupons and campaigns'],
-            'reports.view'         => ['reports', 'View reports'],
+            'promotions.manage' => ['promotions', 'Manage coupons and campaigns'],
+            'reports.view' => ['reports', 'View reports'],
 
-            'chat.view'            => ['chat', 'View customer conversations'],
-            'chat.reply'           => ['chat', 'Reply to customers'],
+            'chat.view' => ['chat', 'View customer conversations'],
+            'chat.reply' => ['chat', 'Reply to customers'],
 
-            'staff.manage'         => ['staff', 'Manage admin accounts'],
-            'roles.manage'         => ['staff', 'Manage roles and permissions'],
-            'settings.manage'      => ['settings', 'Manage store settings'],
-            'audit.view'           => ['audit', 'View the audit trail'],
-            'reviews.moderate'     => ['reviews', 'Approve, hide and delete product reviews'],
+            'staff.manage' => ['staff', 'Manage admin accounts'],
+            'roles.manage' => ['staff', 'Manage roles and permissions'],
+            'settings.manage' => ['settings', 'Manage store settings'],
+            'audit.view' => ['audit', 'View the audit trail'],
+            'reviews.moderate' => ['reviews', 'Approve, hide and delete product reviews'],
         ];
 
         foreach ($permissions as $name => [$group, $displayName]) {
@@ -61,13 +62,13 @@ class RolePermissionSeeder extends Seeder
         $roles = [
             'super_admin' => [
                 'display_name' => 'Super Administrator',
-                'description'  => 'Full access to the entire system',
-                'permissions'  => '*', // '*' means every permission
+                'description' => 'Full access to the entire system',
+                'permissions' => '*', // '*' means every permission
             ],
             'store_manager' => [
                 'display_name' => 'Store Manager',
-                'description'  => 'Manages products, orders, promotions and reports',
-                'permissions'  => [
+                'description' => 'Manages products, orders, promotions and reports',
+                'permissions' => [
                     'products.view',
                     'products.create',
                     'products.update',
@@ -82,6 +83,7 @@ class RolePermissionSeeder extends Seeder
                     'orders.update_status',
                     'orders.cancel',
                     'customers.view',
+                    'loyalty.adjust',
                     'payments.view',
                     'payments.verify',
                     'payments.refund',
@@ -94,8 +96,8 @@ class RolePermissionSeeder extends Seeder
             ],
             'product_manager' => [
                 'display_name' => 'Product Manager',
-                'description'  => 'Manages products, categories and stock',
-                'permissions'  => [
+                'description' => 'Manages products, categories and stock',
+                'permissions' => [
                     'products.view',
                     'products.create',
                     'products.update',
@@ -110,8 +112,8 @@ class RolePermissionSeeder extends Seeder
             ],
             'order_staff' => [
                 'display_name' => 'Order Staff',
-                'description'  => 'Processes orders and updates delivery status',
-                'permissions'  => [
+                'description' => 'Processes orders and updates delivery status',
+                'permissions' => [
                     'orders.view',
                     'orders.update_status',
                     'orders.cancel',
@@ -120,8 +122,8 @@ class RolePermissionSeeder extends Seeder
             ],
             'customer_support' => [
                 'display_name' => 'Customer Support',
-                'description'  => 'Answers customer chats and order questions',
-                'permissions'  => [
+                'description' => 'Answers customer chats and order questions',
+                'permissions' => [
                     'chat.view',
                     'chat.reply',
                     'orders.view',
@@ -131,8 +133,8 @@ class RolePermissionSeeder extends Seeder
             ],
             'customer' => [
                 'display_name' => 'Customer',
-                'description'  => 'Regular shop customer (no admin access)',
-                'permissions'  => [],
+                'description' => 'Regular shop customer (no admin access)',
+                'permissions' => [],
             ],
         ];
 

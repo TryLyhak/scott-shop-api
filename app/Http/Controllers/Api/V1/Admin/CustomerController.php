@@ -5,13 +5,14 @@ namespace App\Http\Controllers\Api\V1\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\AdminCustomerIndexRequest;
 use App\Http\Requests\Admin\UpdateCustomerStatusRequest;
-use App\Http\Resources\Admin\AdminCustomerResource;
 use App\Http\Resources\AddressResource;
+use App\Http\Resources\Admin\AdminCustomerResource;
 use App\Models\User;
+use App\Services\AuditLogger;
+use App\Services\LoyaltyService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
-use App\Services\AuditLogger;
 
 class CustomerController extends Controller
 {
@@ -40,10 +41,10 @@ class CustomerController extends Controller
         }
 
         match ($filters['sort'] ?? 'newest') {
-            'oldest'       => $query->orderBy('id'),
-            'name'         => $query->orderBy('name')->orderBy('id'),
+            'oldest' => $query->orderBy('id'),
+            'name' => $query->orderBy('name')->orderBy('id'),
             'ordered_desc' => $query->orderByDesc('total_ordered')->orderByDesc('id'),
-            default        => $query->orderByDesc('id'),
+            default => $query->orderByDesc('id'),
         };
 
         $customers = $query->paginate($filters['per_page'] ?? 15)->withQueryString();
@@ -61,21 +62,23 @@ class CustomerController extends Controller
             ->orderByDesc('id')
             ->limit(10)
             ->get()
-            ->map(fn($order) => [
-                'id'             => $order->id,
-                'order_number'   => $order->order_number,
-                'status'         => $order->status,
+            ->map(fn ($order) => [
+                'id' => $order->id,
+                'order_number' => $order->order_number,
+                'status' => $order->status,
                 'payment_method' => $order->payment_method,
                 'payment_status' => $order->payment_status,
-                'total'          => (float) $order->total,
-                'created_at'     => $order->created_at,
+                'total' => (float) $order->total,
+                'created_at' => $order->created_at,
             ])
             ->values();
 
         return response()->json([
             'data' => array_merge((new AdminCustomerResource($record))->resolve(), [
-                'addresses'     => AddressResource::collection($record->addresses)->resolve(),
+                'addresses' => AddressResource::collection($record->addresses)->resolve(),
                 'recent_orders' => $recentOrders,
+                // The points balance (the history is at /admin/customers/{id}/loyalty)
+                'loyalty_balance' => app(LoyaltyService::class)->balanceOf($record),
             ]),
         ]);
     }
@@ -100,14 +103,14 @@ class CustomerController extends Controller
             $audit->record(
                 $request->user(),
                 $active ? 'customer.activated' : 'customer.deactivated',
-                ($active ? 'Activated' : 'Deactivated') . " the customer account {$record->email}",
+                ($active ? 'Activated' : 'Deactivated')." the customer account {$record->email}",
                 $record,
             );
         }
 
         return response()->json([
             'message' => $active ? 'Account activated' : 'Account deactivated. The customer was signed out.',
-            'data'    => new AdminCustomerResource($this->withFigures(User::customers())->findOrFail($customer)),
+            'data' => new AdminCustomerResource($this->withFigures(User::customers())->findOrFail($customer)),
         ]);
     }
 
@@ -117,7 +120,7 @@ class CustomerController extends Controller
         return $query
             ->withCount('orders')
             ->withSum(
-                ['orders as total_ordered' => fn($orders) => $orders->whereNotIn('status', self::NOT_COUNTED)],
+                ['orders as total_ordered' => fn ($orders) => $orders->whereNotIn('status', self::NOT_COUNTED)],
                 'total'
             )
             ->withMax('orders as last_order_at', 'created_at');

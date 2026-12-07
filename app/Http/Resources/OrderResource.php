@@ -22,6 +22,14 @@ class OrderResource extends JsonResource
             'delivery_fee' => (float) $this->delivery_fee,
             'discount_total' => (float) $this->discount_total,
             'coupon_code' => $this->coupon_code,
+            // Loyalty points used on this order, and what they were worth
+            'loyalty_points_used' => (int) $this->loyalty_points_used,
+            'loyalty_discount' => (float) $this->loyalty_discount,
+            // Points this order earned (only in the detail view; 0 until it is delivered)
+            'loyalty_points_earned' => $this->whenLoaded(
+                'loyaltyTransactions',
+                fn () => (int) $this->loyaltyTransactions->whereIn('type', ['earned', 'reversed'])->sum('points'),
+            ),
             'total' => (float) $this->total,
             'shipping' => [
                 'name' => $this->shipping_name,

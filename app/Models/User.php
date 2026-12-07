@@ -2,14 +2,14 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-use Illuminate\Database\Eloquent\Relations\HasOne;
 use Laravel\Sanctum\HasApiTokens;
-use Illuminate\Database\Eloquent\Builder;
 
 class User extends Authenticatable
 {
@@ -36,8 +36,8 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
-            'password'          => 'hashed',  // hashes the password automatically
-            'is_active'         => 'boolean',
+            'password' => 'hashed',  // hashes the password automatically
+            'is_active' => 'boolean',
         ];
     }
 
@@ -58,7 +58,13 @@ class User extends Authenticatable
     {
         return $this->hasOne(Cart::class);
     }
-    
+
+    // The customer's points account (created the first time it is needed)
+    public function loyaltyAccount(): HasOne
+    {
+        return $this->hasOne(LoyaltyAccount::class);
+    }
+
     // All the orders this customer has placed
     public function orders(): HasMany
     {
@@ -70,13 +76,14 @@ class User extends Authenticatable
     public function scopeCustomers(Builder $query): Builder
     {
         return $query
-            ->whereHas('roles', fn($roles) => $roles->where('name', 'customer'))
-            ->whereDoesntHave('roles', fn($roles) => $roles->where('name', '!=', 'customer'));
+            ->whereHas('roles', fn ($roles) => $roles->where('name', 'customer'))
+            ->whereDoesntHave('roles', fn ($roles) => $roles->where('name', '!=', 'customer'));
     }
+
     // Scope: staff accounts. They hold at least one role other than the customer role.
     public function scopeStaff(Builder $query): Builder
     {
-        return $query->whereHas('roles', fn($roles) => $roles->where('name', '!=', 'customer'));
+        return $query->whereHas('roles', fn ($roles) => $roles->where('name', '!=', 'customer'));
     }
 
     // Does this user have a role with this name? e.g. $user->hasRole('super_admin')
@@ -89,7 +96,7 @@ class User extends Authenticatable
     public function hasPermission(string $permissionName): bool
     {
         return $this->roles()
-            ->whereHas('permissions', fn($query) => $query->where('name', $permissionName))
+            ->whereHas('permissions', fn ($query) => $query->where('name', $permissionName))
             ->exists();
     }
 }

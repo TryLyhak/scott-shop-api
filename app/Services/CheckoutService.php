@@ -21,6 +21,7 @@ class CheckoutService
         private PaymentManager $payments,
         private CouponService $coupons,
         private FlashSaleService $flashSales,
+        private LoyaltyService $loyalty,
     ) {}
 
     // Returns [order, created]. "created" is false when this exact checkout was already processed.
@@ -161,8 +162,19 @@ class CheckoutService
                 $discountCents = $result['discount_cents'];
             }
 
+            // 6c. Loyalty points (optional). Taken AFTER the flash prices and the coupon.
+            // The account row is locked, so two checkouts at once cannot spend the same points.
+            $loyalty = $this->loyalty->evaluate(
+                $user,
+                (int) ($data['redeem_points'] ?? 0),
+                $subtotalCents - $discountCents,
+                lock: true,
+            );
+            $loyaltyCents = $loyalty['discount_cents'];
+
             // 7. The delivery fee comes from the backend, never from the browser.
-            // Free delivery is judged on the amount left after the discount.
+            // Free delivery is judged on the amount left after the coupon.
+            // Points work like money the customer pays, so they do not change it.
             $quote = $this->delivery->quote($address->province, $subtotalCents - $discountCents);
 
             if (! $quote) {
@@ -172,7 +184,7 @@ class CheckoutService
             }
 
             $feeCents = (int) round($quote['fee'] * 100);
-            $totalCents = $subtotalCents - $discountCents + $feeCents;
+            $totalCents = $subtotalCents - $discountCents - $loyaltyCents + $feeCents;
 
             // 8. Create the order, with a copy of the delivery address.
             // An online order must be paid within a time window, or it is cancelled automatically.
@@ -188,6 +200,8 @@ class CheckoutService
                 'discount_total' => $discountCents / 100,
                 'coupon_id' => $coupon?->id,
                 'coupon_code' => $coupon?->code,
+                'loyalty_points_used' => $loyalty['points'],
+                'loyalty_discount' => $loyaltyCents / 100,
                 'total' => $totalCents / 100,
                 'shipping_name' => $address->recipient_name,
                 'shipping_phone' => $address->phone,
@@ -226,6 +240,9 @@ class CheckoutService
             if ($coupon) {
                 $this->coupons->redeem($coupon, $user, $order, $discountCents);
             }
+
+            // 9c. Take the points from the balance (with a transaction row)
+            $this->loyalty->redeem($order, $loyalty['points']);
 
             // 10. The first entry of the order's status history
             $order->statusHistories()->create([

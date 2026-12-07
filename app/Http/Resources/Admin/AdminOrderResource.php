@@ -11,68 +11,70 @@ class AdminOrderResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
-            'id'             => $this->id,
-            'order_number'   => $this->order_number,
-            'status'         => $this->status,
+            'id' => $this->id,
+            'order_number' => $this->order_number,
+            'status' => $this->status,
             'payment_method' => $this->payment_method,
             'payment_status' => $this->payment_status,
-            'subtotal'       => (float) $this->subtotal,
-            'delivery_fee'   => (float) $this->delivery_fee,
+            'subtotal' => (float) $this->subtotal,
+            'delivery_fee' => (float) $this->delivery_fee,
             'discount_total' => (float) $this->discount_total,
-            'total'          => (float) $this->total,
+            'loyalty_points_used' => (int) $this->loyalty_points_used,
+            'loyalty_discount' => (float) $this->loyalty_discount,
+            'total' => (float) $this->total,
 
             // What the admin screen needs to show its buttons
-            'allowed_next_statuses'   => OrderService::TRANSITIONS[$this->status] ?? [],
-            'can_record_cod_payment'  => $this->payment_method === 'cod'
+            'allowed_next_statuses' => OrderService::TRANSITIONS[$this->status] ?? [],
+            'can_record_cod_payment' => $this->payment_method === 'cod'
                 && $this->payment_status === 'pending'
                 && in_array($this->status, ['shipped', 'delivered'], true),
 
-            'customer'       => $this->whenLoaded('user', fn() => [
-                'id'    => $this->user->id,
-                'name'  => $this->user->name,
+            'customer' => $this->whenLoaded('user', fn () => [
+                'id' => $this->user->id,
+                'name' => $this->user->name,
                 'email' => $this->user->email,
                 'phone' => $this->user->phone,
             ]),
-            'shipping'       => [
-                'name'         => $this->shipping_name,
-                'phone'        => $this->shipping_phone,
-                'province'     => $this->shipping_province,
-                'district'     => $this->shipping_district,
+            'shipping' => [
+                'name' => $this->shipping_name,
+                'phone' => $this->shipping_phone,
+                'province' => $this->shipping_province,
+                'district' => $this->shipping_district,
                 'address_line' => $this->shipping_address_line,
-                'zone'         => $this->delivery_zone,
+                'zone' => $this->delivery_zone,
             ],
-            'customer_note'  => $this->customer_note,
+            'customer_note' => $this->customer_note,
 
             // Only included when counted or loaded in the controller or service
-            'items_count'    => $this->whenCounted('items'),
-            'items'          => $this->whenLoaded('items', fn() => $this->items->map(fn($item) => [
-                'id'           => $item->id,
-                'product_id'   => $item->product_id,
+            'items_count' => $this->whenCounted('items'),
+            'items' => $this->whenLoaded('items', fn () => $this->items->map(fn ($item) => [
+                'id' => $item->id,
+                'product_id' => $item->product_id,
                 'product_name' => $item->product_name,
-                'product_sku'  => $item->product_sku,
-                'unit_price'   => (float) $item->unit_price,
-                'quantity'     => $item->quantity,
-                'line_total'   => (float) $item->line_total,
+                'product_sku' => $item->product_sku,
+                'unit_price' => (float) $item->unit_price,
+                'quantity' => $item->quantity,
+                'line_total' => (float) $item->line_total,
             ])->values()),
-            'status_history' => $this->whenLoaded('statusHistories', fn() => $this->statusHistories->map(fn($entry) => [
+            'status_history' => $this->whenLoaded('statusHistories', fn () => $this->statusHistories->map(fn ($entry) => [
                 'from_status' => $entry->from_status,
-                'to_status'   => $entry->to_status,
-                'note'        => $entry->note,
-                'changed_by'  => $entry->changedBy?->name,   // empty = the customer or the system
-                'created_at'  => $entry->created_at,
+                'to_status' => $entry->to_status,
+                'note' => $entry->note,
+                'changed_by' => $entry->changedBy?->name,   // empty = the customer or the system
+                'created_at' => $entry->created_at,
             ])->values()),
-            'payments'       => $this->whenLoaded('payments', fn() => $this->payments->map(fn($payment) => [
-                'id'                 => $payment->id,
-                'method'             => $payment->method,
-                'status'             => $payment->status,
-                'amount'             => (float) $payment->amount,
-                'is_sandbox'         => $payment->is_sandbox,
+            'payments' => $this->whenLoaded('payments', fn () => $this->payments->map(fn ($payment) => [
+                'id' => $payment->id,
+                'method' => $payment->method,
+                'status' => $payment->status,
+                'amount' => (float) $payment->amount,
+                'is_sandbox' => $payment->is_sandbox,
                 'provider_reference' => $payment->provider_reference,
-                'paid_at'            => $payment->paid_at,
-                'confirmed_by'       => $payment->confirmedBy?->name,
-                'note'               => $payment->note,
+                'paid_at' => $payment->paid_at,
+                'confirmed_by' => $payment->confirmedBy?->name,
+                'note' => $payment->note,
             ])->values()),
-            'created_at'     => $this->created_at,
+            'created_at' => $this->created_at,
         ];
     }
 }

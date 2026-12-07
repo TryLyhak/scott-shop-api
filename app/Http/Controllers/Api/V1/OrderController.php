@@ -24,7 +24,7 @@ class OrderController extends Controller
     {
         // Only among the customer's own orders. Anyone else's gives a 404.
         $record = $request->user()->orders()
-            ->with(['items', 'statusHistories', 'payments'])
+            ->with(['items', 'statusHistories', 'payments', 'loyaltyTransactions'])
             ->findOrFail($order);
 
         return new OrderResource($record);
@@ -37,7 +37,7 @@ class OrderController extends Controller
 
         return response()->json([
             'message' => 'Order cancelled',
-            'data'    => new OrderResource($cancelled),
+            'data' => new OrderResource($cancelled),
         ]);
     }
 }
