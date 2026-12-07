@@ -10,6 +10,7 @@ use App\Services\DeliveryService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use App\Services\CouponService;
 
 class DeliveryController extends Controller
 {
@@ -25,10 +26,17 @@ class DeliveryController extends Controller
         return DeliveryZoneResource::collection($zones);
     }
 
-    // GET /api/v1/delivery/quote?address_id=3  (needs a login)
-    public function quote(Request $request, CartService $carts, DeliveryService $delivery): JsonResponse
-    {
-        $request->validate(['address_id' => ['required', 'integer']]);
+    // GET /api/v1/delivery/quote?address_id=3&coupon_code=WELCOME10  (needs a login)
+    public function quote(
+        Request $request,
+        CartService $carts,
+        DeliveryService $delivery,
+        CouponService $coupons,
+    ): JsonResponse {
+        $request->validate([
+            'address_id'  => ['required', 'integer'],
+            'coupon_code' => ['nullable', 'string', 'max:40'],
+        ]);
 
         // Only one of the customer's own addresses. Anyone else's gives a 404.
         $address = $request->user()->addresses()->findOrFail($request->integer('address_id'));
@@ -37,7 +45,23 @@ class DeliveryController extends Controller
         $summary = $carts->summarize($request->user()->cart);
         $subtotalCents = (int) round($summary['subtotal'] * 100);
 
-        $quote = $delivery->quote($address->province, $subtotalCents);
+        // An optional coupon, checked by the same rules as the checkout
+        $discountCents = 0;
+        $discount = null;
+
+        if ($code = trim((string) $request->query('coupon_code'))) {
+            $result = $coupons->evaluate($request->user(), $code, $subtotalCents);
+            $discountCents = $result['discount_cents'];
+
+            $discount = [
+                'code'        => $result['coupon']->code,
+                'description' => $result['coupon']->description,
+                'amount'      => $discountCents / 100,
+            ];
+        }
+
+        // Free delivery is judged on the amount left after the discount
+        $quote = $delivery->quote($address->province, $subtotalCents - $discountCents);
 
         if (! $quote) {
             return response()->json([
@@ -45,14 +69,16 @@ class DeliveryController extends Controller
             ], 422);
         }
 
+        $feeCents = (int) round($quote['fee'] * 100);
+
         return response()->json([
             'data' => [
                 'address_id' => $address->id,
                 'province'   => $address->province,
                 'subtotal'   => $summary['subtotal'],
+                'discount'   => $discount, // null when no coupon was used
                 'delivery'   => $quote,
-                // Discounts and loyalty points come in a later phase
-                'total'      => (int) round(($subtotalCents + $quote['fee'] * 100)) / 100,
+                'total'      => ($subtotalCents - $discountCents + $feeCents) / 100,
             ],
         ]);
     }

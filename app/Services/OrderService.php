@@ -222,6 +222,9 @@ class OrderService
             'payment_status' => 'cancelled',
         ]);
 
+        // The coupon use is given back, so the customer can use the coupon again
+        app(CouponService::class)->release($order);
+
         $order->payments()
             ->whereIn('status', ['pending', 'processing'])
             ->update(['status' => 'cancelled']);

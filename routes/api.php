@@ -26,6 +26,7 @@ use App\Http\Controllers\Api\V1\Admin\ReviewController as AdminReviewController;
 use App\Http\Controllers\Api\V1\Admin\AttributeController;
 use App\Http\Controllers\Api\V1\Admin\AttributeValueController;
 use App\Http\Controllers\Api\V1\Admin\ProductVariantController;
+use App\Http\Controllers\Api\V1\Admin\CouponController as AdminCouponController;
 
 
 // All our API routes will live under /api/v1/...
@@ -74,7 +75,7 @@ Route::prefix('v1')->group(function () {
         Route::post('/orders/{order}/cancel', [OrderController::class, 'cancel'])
             ->whereNumber('order')
             ->middleware('throttle:10,1');
-        Route::get('/delivery/quote', [DeliveryController::class, 'quote']);
+        Route::get('/delivery/quote', [DeliveryController::class, 'quote'])->middleware('throttle:60,1');
         Route::get('/addresses', [AddressController::class, 'index']);
         Route::post('/addresses', [AddressController::class, 'store']);
         Route::patch('/addresses/{address}', [AddressController::class, 'update'])->whereNumber('address');
@@ -217,5 +218,16 @@ Route::prefix('v1')->group(function () {
         Route::delete('/reviews/{review}', [AdminReviewController::class, 'destroy'])
             ->middleware('permission:reviews.moderate')
             ->whereNumber('review');
+        // Coupons (the Store Manager and the Super Admin)
+        Route::get('/coupons', [AdminCouponController::class, 'index'])
+            ->middleware('permission:promotions.manage');
+        Route::post('/coupons', [AdminCouponController::class, 'store'])
+            ->middleware('permission:promotions.manage');
+        Route::patch('/coupons/{coupon}', [AdminCouponController::class, 'update'])
+            ->middleware('permission:promotions.manage')
+            ->whereNumber('coupon');
+        Route::delete('/coupons/{coupon}', [AdminCouponController::class, 'destroy'])
+            ->middleware('permission:promotions.manage')
+            ->whereNumber('coupon');
     });
 });

@@ -18,6 +18,7 @@ class CheckoutService
     public function __construct(
         private DeliveryService $delivery,
         private PaymentManager $payments,
+        private CouponService $coupons,
     ) {}
 
     // Returns [order, created]. "created" is false when this exact checkout was already processed.
@@ -141,8 +142,19 @@ class CheckoutService
                 $lines[] = [$product, $variant, $item->quantity, $unitCents, $lineCents];
             }
 
-            // 7. The delivery fee comes from the backend, never from the browser
-            $quote = $this->delivery->quote($address->province, $subtotalCents);
+            // 6b. The coupon (optional). The server works out the discount, never the browser.
+            $coupon = null;
+            $discountCents = 0;
+
+            if (! empty($data['coupon_code'])) {
+                $result = $this->coupons->evaluate($user, $data['coupon_code'], $subtotalCents, lock: true);
+                $coupon = $result['coupon'];
+                $discountCents = $result['discount_cents'];
+            }
+
+            // 7. The delivery fee comes from the backend, never from the browser.
+            // Free delivery is judged on the amount left after the discount.
+            $quote = $this->delivery->quote($address->province, $subtotalCents - $discountCents);
 
             if (! $quote) {
                 throw ValidationException::withMessages([
@@ -151,7 +163,7 @@ class CheckoutService
             }
 
             $feeCents = (int) round($quote['fee'] * 100);
-            $totalCents = $subtotalCents + $feeCents;
+            $totalCents = $subtotalCents - $discountCents + $feeCents;
 
             // 8. Create the order, with a copy of the delivery address.
             // An online order must be paid within a time window, or it is cancelled automatically.
@@ -164,7 +176,9 @@ class CheckoutService
                 'payment_expires_at'    => $isOnline ? now()->addMinutes(config('payments.window_minutes')) : null,
                 'subtotal'              => $subtotalCents / 100,
                 'delivery_fee'          => $feeCents / 100,
-                'discount_total'        => 0,
+                'discount_total'        => $discountCents / 100,
+                'coupon_id'             => $coupon?->id,
+                'coupon_code'           => $coupon?->code,
                 'total'                 => $totalCents / 100,
                 'shipping_name'         => $address->recipient_name,
                 'shipping_phone'        => $address->phone,
@@ -196,6 +210,10 @@ class CheckoutService
                 } else {
                     $product->decrement('stock_quantity', $quantity);
                 }
+            }
+            // 9b. Record the coupon use (the coupon row is locked, so the limits stay true)
+            if ($coupon) {
+                $this->coupons->redeem($coupon, $user, $order, $discountCents);
             }
 
             // 10. The first entry of the order's status history

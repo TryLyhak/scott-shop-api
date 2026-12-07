@@ -42,6 +42,8 @@ class Order extends Model
         'subtotal',
         'delivery_fee',
         'discount_total',
+        'coupon_id',
+        'coupon_code',
         'total',
         'shipping_name',
         'shipping_phone',

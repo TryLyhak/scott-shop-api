@@ -21,6 +21,7 @@ class OrderResource extends JsonResource
             'subtotal'       => (float) $this->subtotal,
             'delivery_fee'   => (float) $this->delivery_fee,
             'discount_total' => (float) $this->discount_total,
+            'coupon_code'    => $this->coupon_code,
             'total'          => (float) $this->total,
             'shipping'       => [
                 'name'         => $this->shipping_name,
