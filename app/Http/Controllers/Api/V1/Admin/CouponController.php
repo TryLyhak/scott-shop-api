@@ -16,20 +16,21 @@ class CouponController extends Controller
     public function index(Request $request)
     {
         $request->validate([
-            'search'   => ['nullable', 'string', 'max:100'],
-            'status'   => ['nullable', 'in:active,inactive'],
+            'search' => ['nullable', 'string', 'max:100'],
+            'status' => ['nullable', 'in:active,inactive'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:50'],
         ]);
 
         $query = Coupon::query()->withCount([
             // Only uses that still stand
-            'usages as used_count' => fn($usages) => $usages->whereNull('released_at'),
+            'usages as used_count' => fn ($usages) => $usages->whereNull('released_at'),
         ]);
 
         if ($search = $request->query('search')) {
-            $query->where(function ($q) use ($search) {
-                $q->where('code', 'like', "%{$search}%")
-                    ->orWhere('description', 'like', "%{$search}%");
+            $like = '%'.addcslashes($search, '%_\\').'%'; // % and _ typed by the user are plain text, not wildcards
+            $query->where(function ($q) use ($like) {
+                $q->where('code', 'like', $like)
+                    ->orWhere('description', 'like', $like);
             });
         }
 

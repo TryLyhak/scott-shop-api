@@ -6,11 +6,19 @@ use App\Models\Coupon;
 use App\Models\CouponUsage;
 use App\Models\Order;
 use App\Models\User;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class CouponService
 {
+    // Coupon guessing: after 10 UNKNOWN codes in 15 minutes (per customer, and per IP address)
+    // every coupon check answers 429 until the time is up. Known codes never count.
+    public const MAX_UNKNOWN_CODES = 10;
+
+    public const UNKNOWN_CODES_SECONDS = 15 * 60;
+
     // "welcome10 " and "WELCOME10" are the same code
     public static function normalize(string $code): string
     {
@@ -23,6 +31,11 @@ class CouponService
     // moment cannot both take the last allowed use.
     public function evaluate(User $user, string $code, int $subtotalCents, bool $lock = false): array
     {
+        // The checkout ($lock) already called guardAgainstGuessing() BEFORE its transaction
+        if (! $lock) {
+            $this->guardAgainstGuessing($user, $code);
+        }
+
         $query = Coupon::where('code', self::normalize($code));
         if ($lock) {
             $query->lockForUpdate();
@@ -101,6 +114,34 @@ class CouponService
         CouponUsage::where('order_id', $order->id)
             ->whereNull('released_at')
             ->update(['released_at' => now()]);
+    }
+
+    // Stops coupon guessing:
+    // - 429 when this customer, or this IP address, already tried too many unknown codes;
+    // - a code that does not exist at all is counted, then refused (422).
+    // Must run OUTSIDE a database transaction: a rollback would also undo the count,
+    // because the rate limiter keeps its counts in the database cache.
+    public function guardAgainstGuessing(User $user, string $code): void
+    {
+        $keys = ['coupon-guess:user:'.$user->id, 'coupon-guess:ip:'.request()->ip()];
+
+        foreach ($keys as $key) {
+            if (RateLimiter::tooManyAttempts($key, self::MAX_UNKNOWN_CODES)) {
+                throw new ThrottleRequestsException(
+                    __('shop.coupon.too_many'),
+                    headers: ['Retry-After' => RateLimiter::availableIn($key)],
+                );
+            }
+        }
+
+        // Only codes that do not exist count. An expired or used-up code is a real code
+        // with its own message (and a retried checkout must still find its order).
+        if (! Coupon::where('code', self::normalize($code))->exists()) {
+            foreach ($keys as $key) {
+                RateLimiter::hit($key, self::UNKNOWN_CODES_SECONDS);
+            }
+            $this->fail(__('shop.coupon.invalid'));
+        }
     }
 
     private function fail(string $message): never

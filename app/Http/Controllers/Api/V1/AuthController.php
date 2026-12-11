@@ -6,11 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Requests\Auth\RegisterRequest;
 use App\Http\Requests\Auth\UpdateProfileRequest;
+use App\Http\Resources\UserResource;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class AuthController extends Controller
 {
@@ -35,7 +37,7 @@ class AuthController extends Controller
 
         return response()->json([
             'message' => __('shop.auth.registered'),
-            'user' => $user,
+            'user' => new UserResource($user),
             'token' => $token,
         ], 201);
     }
@@ -60,7 +62,7 @@ class AuthController extends Controller
 
         return response()->json([
             'message' => __('shop.auth.logged_in'),
-            'user' => $user,
+            'user' => new UserResource($user),
             'token' => $token,
         ]);
     }
@@ -74,7 +76,7 @@ class AuthController extends Controller
         $roles = $user->roles()->with('permissions')->get();
 
         return response()->json([
-            'user' => $user,
+            'user' => new UserResource($user),
             'roles' => $roles->pluck('name'),
             // All permission names from all roles, without duplicates
             'permissions' => $roles->pluck('permissions')->flatten()->pluck('name')->unique()->values(),
@@ -85,11 +87,20 @@ class AuthController extends Controller
     public function updateProfile(UpdateProfileRequest $request): JsonResponse
     {
         $user = $request->user();
-        $user->fill($request->validated())->save();
+        // current_password is only checked, never saved
+        $user->fill($request->safe()->except('current_password'))->save();
+
+        // A new email: log out every OTHER device (this one keeps working)
+        if ($user->wasChanged('email')) {
+            $current = $user->currentAccessToken();
+            $user->tokens()
+                ->when($current instanceof PersonalAccessToken, fn ($tokens) => $tokens->whereKeyNot($current->getKey()))
+                ->delete();
+        }
 
         return response()->json([
             'message' => __('shop.auth.profile_updated'),
-            'user' => $user,
+            'user' => new UserResource($user),
         ]);
     }
 

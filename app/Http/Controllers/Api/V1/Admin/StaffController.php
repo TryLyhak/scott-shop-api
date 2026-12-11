@@ -24,10 +24,11 @@ class StaffController extends Controller
 
         if (! empty($filters['search'])) {
             $search = $filters['search'];
-            $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%")
-                    ->orWhere('phone', 'like', "%{$search}%");
+            $like = '%'.addcslashes($search, '%_\\').'%'; // % and _ typed by the user are plain text, not wildcards
+            $query->where(function ($q) use ($like) {
+                $q->where('name', 'like', $like)
+                    ->orWhere('email', 'like', $like)
+                    ->orWhere('phone', 'like', $like);
             });
         }
 
@@ -37,13 +38,13 @@ class StaffController extends Controller
         }
 
         if (! empty($filters['role'])) {
-            $query->whereHas('roles', fn($roles) => $roles->where('name', $filters['role']));
+            $query->whereHas('roles', fn ($roles) => $roles->where('name', $filters['role']));
         }
 
         match ($filters['sort'] ?? 'newest') {
             'oldest' => $query->orderBy('id'),
-            'name'   => $query->orderBy('name')->orderBy('id'),
-            default  => $query->orderByDesc('id'),
+            'name' => $query->orderBy('name')->orderBy('id'),
+            default => $query->orderByDesc('id'),
         };
 
         return AdminStaffResource::collection($query->paginate($filters['per_page'] ?? 15)->withQueryString());
@@ -57,7 +58,7 @@ class StaffController extends Controller
 
         // Everything this person is allowed to do, from all their roles
         $permissions = $record->roles
-            ->flatMap(fn($role) => $role->permissions)
+            ->flatMap(fn ($role) => $role->permissions)
             ->pluck('name')
             ->unique()
             ->sort()
@@ -77,7 +78,7 @@ class StaffController extends Controller
 
         return response()->json([
             'message' => 'Staff account created',
-            'data'    => new AdminStaffResource($user->load('roles')),
+            'data' => new AdminStaffResource($user->load('roles')),
         ], 201);
     }
 
@@ -88,7 +89,7 @@ class StaffController extends Controller
 
         return response()->json([
             'message' => 'Staff account updated',
-            'data'    => new AdminStaffResource($user->load('roles')),
+            'data' => new AdminStaffResource($user->load('roles')),
         ]);
     }
 

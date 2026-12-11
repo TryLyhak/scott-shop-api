@@ -31,6 +31,11 @@ class CheckoutService
     // Returns [order, created]. "created" is false when this exact checkout was already processed.
     public function placeOrder(User $user, array $data): array
     {
+        // Coupon guessing is checked before the transaction, so its count survives a rollback
+        if (! empty($data['coupon_code'])) {
+            $this->coupons->guardAgainstGuessing($user, $data['coupon_code']);
+        }
+
         // Everything below succeeds together or is rolled back together
         return DB::transaction(function () use ($user, $data) {
             // 1. Lock this customer's cart: a second checkout at the same moment must wait

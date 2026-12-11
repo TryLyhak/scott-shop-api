@@ -48,16 +48,16 @@ Route::prefix('v1')->group(function () {
     // Sandbox payments: this route exists only while the shop runs in sandbox mode
     if (config('payments.mode') === 'sandbox') {
         Route::post('/payments/sandbox/confirm', [PaymentController::class, 'sandboxConfirm'])
-            ->middleware('throttle:60,1');
+            ->middleware('throttle:payment-callback');
     }
     Route::get('/delivery/zones', [DeliveryController::class, 'zones']);
     Route::get('/payments/methods', [PaymentController::class, 'methods']);
 
     // Authentication routes
-    Route::post('/auth/register', [AuthController::class, 'register']);
+    Route::post('/auth/register', [AuthController::class, 'register'])->middleware('throttle:register');
 
-    // Limit to 5 login attempts per minute to slow down password guessing
-    Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:5,1');
+    // Rate limits are defined by name in AppServiceProvider (login: 5 per minute per IP)
+    Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:login');
 
     // Routes that need a logged-in user (a valid Sanctum token)
     Route::middleware('auth:sanctum', 'active')->group(function () {
@@ -70,18 +70,18 @@ Route::prefix('v1')->group(function () {
         Route::delete('/cart/items/{item}', [CartController::class, 'destroy'])->whereNumber('item');
         Route::delete('/cart', [CartController::class, 'clear']);
         Route::post('/cart/merge', [CartController::class, 'merge']);
-        Route::post('/checkout', [CheckoutController::class, 'store'])->middleware('throttle:10,1');
+        Route::post('/checkout', [CheckoutController::class, 'store'])->middleware('throttle:checkout');
         if (config('payments.mode') === 'sandbox') {
             Route::post('/payments/sandbox/{reference}/simulate', [PaymentController::class, 'sandboxSimulate'])
                 ->where('reference', '[A-Za-z0-9\-]+')
-                ->middleware('throttle:20,1');
+                ->middleware('throttle:payment-simulate');
         }
         Route::get('/orders', [OrderController::class, 'index']);
         Route::get('/orders/{order}', [OrderController::class, 'show'])->whereNumber('order');
         Route::post('/orders/{order}/cancel', [OrderController::class, 'cancel'])
             ->whereNumber('order')
-            ->middleware('throttle:10,1');
-        Route::get('/delivery/quote', [DeliveryController::class, 'quote'])->middleware('throttle:60,1');
+            ->middleware('throttle:order-cancel');
+        Route::get('/delivery/quote', [DeliveryController::class, 'quote'])->middleware('throttle:delivery-quote');
         Route::get('/addresses', [AddressController::class, 'index']);
         Route::post('/addresses', [AddressController::class, 'store']);
         Route::patch('/addresses/{address}', [AddressController::class, 'update'])->whereNumber('address');
@@ -96,10 +96,10 @@ Route::prefix('v1')->group(function () {
         Route::get('/products/{product}/my-review', [ReviewController::class, 'mine'])->whereNumber('product');
         Route::post('/products/{product}/reviews', [ReviewController::class, 'store'])
             ->whereNumber('product')
-            ->middleware('throttle:10,1');
+            ->middleware('throttle:review-create');
         Route::patch('/reviews/{review}', [ReviewController::class, 'update'])
             ->whereNumber('review')
-            ->middleware('throttle:20,1');
+            ->middleware('throttle:review-update');
         Route::delete('/reviews/{review}', [ReviewController::class, 'destroy'])->whereNumber('review');
         // Loyalty points: the customer's own balance and history
         Route::get('/loyalty', [LoyaltyController::class, 'show']);
@@ -111,7 +111,7 @@ Route::prefix('v1')->group(function () {
         // Chat with the store (customers only). Always "my" conversation: no id in these routes.
         Route::get('/chat', [ChatController::class, 'show']);
         Route::get('/chat/messages', [ChatController::class, 'messages']);
-        Route::post('/chat/messages', [ChatController::class, 'send'])->middleware('throttle:20,1');
+        Route::post('/chat/messages', [ChatController::class, 'send'])->middleware('throttle:chat-send');
         Route::post('/chat/read', [ChatController::class, 'read']);
     });
 
@@ -134,7 +134,7 @@ Route::prefix('v1')->group(function () {
     // })->middleware(['auth:sanctum', 'permission:products.create']);
 
     // Admin routes: login required, then a specific permission per route
-    Route::prefix('admin')->middleware('auth:sanctum')->group(function () {
+    Route::prefix('admin')->middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/products', [AdminProductController::class, 'index'])
             ->middleware('permission:products.view');
         Route::get('/products/{product}', [AdminProductController::class, 'show'])
@@ -218,7 +218,7 @@ Route::prefix('v1')->group(function () {
             ->middleware('permission:customers.view')
             ->whereNumber('customer');
         Route::post('/customers/{customer}/loyalty/adjust', [CustomerLoyaltyController::class, 'adjust'])
-            ->middleware(['permission:loyalty.adjust', 'throttle:30,1'])
+            ->middleware(['permission:loyalty.adjust', 'throttle:loyalty-adjust'])
             ->whereNumber('customer');
         Route::get('/staff', [StaffController::class, 'index'])
             ->middleware('permission:staff.manage');
@@ -231,7 +231,7 @@ Route::prefix('v1')->group(function () {
             ->middleware('permission:staff.manage')
             ->whereNumber('staff');
         Route::post('/staff/{staff}/reset-password', [StaffController::class, 'resetPassword'])
-            ->middleware(['permission:staff.manage', 'throttle:20,1'])
+            ->middleware(['permission:staff.manage', 'throttle:staff-password'])
             ->whereNumber('staff');
 
         Route::get('/roles', [RoleController::class, 'index'])
@@ -283,7 +283,7 @@ Route::prefix('v1')->group(function () {
             Route::middleware('permission:chat.reply')->group(function () {
                 Route::post('/{conversation}/messages', [AdminChatController::class, 'reply'])
                     ->whereNumber('conversation')
-                    ->middleware('throttle:20,1');
+                    ->middleware('throttle:chat-send');
                 Route::patch('/{conversation}/assign', [AdminChatController::class, 'assign'])->whereNumber('conversation');
                 Route::post('/{conversation}/close', [AdminChatController::class, 'close'])->whereNumber('conversation');
                 Route::post('/{conversation}/reopen', [AdminChatController::class, 'reopen'])->whereNumber('conversation');

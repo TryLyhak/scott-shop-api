@@ -50,7 +50,8 @@ return [
     |
     */
 
-    'expiration' => null,
+    // Empty = tokens last until logout. A number = minutes (43200 = 30 days).
+    'expiration' => env('SANCTUM_EXPIRATION') ? (int) env('SANCTUM_EXPIRATION') : null,
 
     /*
     |--------------------------------------------------------------------------

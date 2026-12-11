@@ -3,18 +3,18 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Admin\StoreProductRequest;
-use App\Http\Resources\Admin\AdminProductResource;
-use App\Http\Requests\Admin\UpdateProductRequest;
 use App\Http\Requests\Admin\AdminProductIndexRequest;
+use App\Http\Requests\Admin\StoreProductRequest;
+use App\Http\Requests\Admin\UpdateProductRequest;
+use App\Http\Resources\Admin\AdminProductResource;
 use App\Models\Product;
-use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
-use Illuminate\Database\QueryException;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Str;
 use App\Services\AuditLogger;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class ProductController extends Controller
 {
@@ -28,10 +28,11 @@ class ProductController extends Controller
 
         if (! empty($filters['search'])) {
             $search = $filters['search'];
-            $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('sku', 'like', "%{$search}%")
-                    ->orWhere('brand', 'like', "%{$search}%");
+            $like = '%'.addcslashes($search, '%_\\').'%'; // % and _ typed by the user are plain text, not wildcards
+            $query->where(function ($q) use ($like) {
+                $q->where('name', 'like', $like)
+                    ->orWhere('sku', 'like', $like)
+                    ->orWhere('brand', 'like', $like);
             });
         }
 
@@ -49,10 +50,10 @@ class ProductController extends Controller
         }
 
         match ($filters['sort'] ?? 'newest') {
-            'oldest'    => $query->orderBy('created_at')->orderBy('id'),
-            'name'      => $query->orderBy('name'),
+            'oldest' => $query->orderBy('created_at')->orderBy('id'),
+            'name' => $query->orderBy('name'),
             'stock_asc' => $query->orderBy('stock_quantity')->orderBy('id'),
-            default     => $query->orderByDesc('created_at')->orderByDesc('id'),
+            default => $query->orderByDesc('created_at')->orderByDesc('id'),
         };
 
         $products = $query->paginate($filters['per_page'] ?? 15)->withQueryString();
@@ -65,6 +66,7 @@ class ProductController extends Controller
     {
         return new AdminProductResource($product->load(['category', 'images']));
     }
+
     // POST /api/v1/admin/products  (needs the products.create permission)
     public function store(StoreProductRequest $request): JsonResponse
     {
@@ -81,7 +83,7 @@ class ProductController extends Controller
 
         return response()->json([
             'message' => 'Product created successfully',
-            'data'    => new AdminProductResource($product->load(['category', 'images'])),
+            'data' => new AdminProductResource($product->load(['category', 'images'])),
         ], 201);
     }
 
@@ -93,7 +95,7 @@ class ProductController extends Controller
 
         return response()->json([
             'message' => 'Product updated successfully',
-            'data'    => new AdminProductResource($product->load(['category', 'images'])),
+            'data' => new AdminProductResource($product->load(['category', 'images'])),
         ]);
     }
 
@@ -128,14 +130,13 @@ class ProductController extends Controller
         $audit->record(
             $request->user(),
             'product.deleted',
-            "Deleted the product {$name}" . ($sku ? " (SKU {$sku})" : ''),
+            "Deleted the product {$name}".($sku ? " (SKU {$sku})" : ''),
             null,
             ['product_id' => $productId, 'name' => $name, 'sku' => $sku],
         );
 
         return response()->json(['message' => 'Product deleted successfully']);
     }
-    
 
     // "Silver Chain" becomes "silver-chain". If it exists, we try silver-chain-2, -3, ...
     private function makeUniqueSlug(string $source): string
@@ -145,7 +146,7 @@ class ProductController extends Controller
         $counter = 2;
 
         while (Product::where('slug', $slug)->exists()) {
-            $slug = $base . '-' . $counter;
+            $slug = $base.'-'.$counter;
             $counter++;
         }
 

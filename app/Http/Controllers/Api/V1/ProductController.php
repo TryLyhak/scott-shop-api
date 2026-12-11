@@ -23,10 +23,11 @@ class ProductController extends Controller
         // Search in the English name, Khmer name and brand
         if (! empty($filters['search'])) {
             $search = $filters['search'];
-            $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('name_km', 'like', "%{$search}%")
-                    ->orWhere('brand', 'like', "%{$search}%");
+            $like = '%'.addcslashes($search, '%_\\').'%'; // % and _ typed by the user are plain text, not wildcards
+            $query->where(function ($q) use ($like) {
+                $q->where('name', 'like', $like)
+                    ->orWhere('name_km', 'like', $like)
+                    ->orWhere('brand', 'like', $like);
             });
         }
 

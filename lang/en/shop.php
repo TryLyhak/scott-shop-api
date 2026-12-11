@@ -14,6 +14,7 @@ return [
         'logged_out' => 'Logged out successfully',
         'account_disabled' => 'This account has been disabled.',
         'no_permission' => 'You do not have permission to do this.',
+        'current_password_required' => 'Enter your current password to change your email address.',
     ],
 
     'address' => [
@@ -63,6 +64,7 @@ return [
         'used_up' => 'This coupon has been fully used.',
         'already_used' => 'You have already used this coupon.',
         'no_discount' => 'This coupon gives no discount on your cart.',
+        'too_many' => 'Too many wrong coupon codes. Please wait 15 minutes and try again.',
     ],
 
     'points' => [

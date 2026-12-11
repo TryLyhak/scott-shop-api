@@ -28,7 +28,8 @@ class FlashSaleController extends Controller
         $query = FlashSale::query()->withCount(['items', 'orderItems']);
 
         if ($search = $request->query('search')) {
-            $query->where('name', 'like', "%{$search}%");
+            $like = '%'.addcslashes($search, '%_\\').'%'; // % and _ typed by the user are plain text, not wildcards
+            $query->where('name', 'like', $like);
         }
 
         // The same four states as the "status" field, turned into database conditions

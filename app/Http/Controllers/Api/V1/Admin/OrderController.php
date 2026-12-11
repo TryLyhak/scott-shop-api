@@ -24,13 +24,14 @@ class OrderController extends Controller
 
         if (! empty($filters['search'])) {
             $search = $filters['search'];
-            $query->where(function ($q) use ($search) {
-                $q->where('order_number', 'like', "%{$search}%")
-                    ->orWhere('shipping_name', 'like', "%{$search}%")
-                    ->orWhere('shipping_phone', 'like', "%{$search}%")
-                    ->orWhereHas('user', fn($u) => $u
-                        ->where('name', 'like', "%{$search}%")
-                        ->orWhere('email', 'like', "%{$search}%"));
+            $like = '%'.addcslashes($search, '%_\\').'%'; // % and _ typed by the user are plain text, not wildcards
+            $query->where(function ($q) use ($like) {
+                $q->where('order_number', 'like', $like)
+                    ->orWhere('shipping_name', 'like', $like)
+                    ->orWhere('shipping_phone', 'like', $like)
+                    ->orWhereHas('user', fn ($u) => $u
+                        ->where('name', 'like', $like)
+                        ->orWhere('email', 'like', $like));
             });
         }
 
@@ -48,10 +49,10 @@ class OrderController extends Controller
         }
 
         match ($filters['sort'] ?? 'newest') {
-            'oldest'     => $query->orderBy('id'),
+            'oldest' => $query->orderBy('id'),
             'total_desc' => $query->orderByDesc('total')->orderByDesc('id'),
-            'total_asc'  => $query->orderBy('total')->orderBy('id'),
-            default      => $query->orderByDesc('id'),
+            'total_asc' => $query->orderBy('total')->orderBy('id'),
+            default => $query->orderByDesc('id'),
         };
 
         $orders = $query->paginate($filters['per_page'] ?? 15)->withQueryString();
@@ -82,7 +83,7 @@ class OrderController extends Controller
 
         return response()->json([
             'message' => 'Order status updated',
-            'data'    => new AdminOrderResource($updated),
+            'data' => new AdminOrderResource($updated),
         ]);
     }
 
@@ -100,7 +101,7 @@ class OrderController extends Controller
 
         return response()->json([
             'message' => 'Cash payment recorded',
-            'data'    => new AdminOrderResource($updated),
+            'data' => new AdminOrderResource($updated),
         ]);
     }
 }

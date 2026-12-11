@@ -18,8 +18,8 @@ class ReviewController extends Controller
     public function index(Request $request)
     {
         $request->validate([
-            'status'   => ['nullable', 'in:pending,approved,hidden'],
-            'search'   => ['nullable', 'string', 'max:100'],
+            'status' => ['nullable', 'in:pending,approved,hidden'],
+            'search' => ['nullable', 'string', 'max:100'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:50'],
         ]);
 
@@ -30,11 +30,12 @@ class ReviewController extends Controller
         }
 
         if ($search = $request->query('search')) {
-            $query->where(function ($q) use ($search) {
-                $q->where('title', 'like', "%{$search}%")
-                    ->orWhere('comment', 'like', "%{$search}%")
-                    ->orWhereHas('product', fn($p) => $p->where('name', 'like', "%{$search}%"))
-                    ->orWhereHas('user', fn($u) => $u->where('name', 'like', "%{$search}%"));
+            $like = '%'.addcslashes($search, '%_\\').'%'; // % and _ typed by the user are plain text, not wildcards
+            $query->where(function ($q) use ($like) {
+                $q->where('title', 'like', $like)
+                    ->orWhere('comment', 'like', $like)
+                    ->orWhereHas('product', fn ($p) => $p->where('name', 'like', $like))
+                    ->orWhereHas('user', fn ($u) => $u->where('name', 'like', $like));
             });
         }
 
@@ -49,9 +50,9 @@ class ReviewController extends Controller
 
         return AdminReviewResource::collection($reviews)->additional([
             'counts' => [
-                'pending'  => (int) ($counts['pending'] ?? 0),
+                'pending' => (int) ($counts['pending'] ?? 0),
                 'approved' => (int) ($counts['approved'] ?? 0),
-                'hidden'   => (int) ($counts['hidden'] ?? 0),
+                'hidden' => (int) ($counts['hidden'] ?? 0),
             ],
         ]);
     }

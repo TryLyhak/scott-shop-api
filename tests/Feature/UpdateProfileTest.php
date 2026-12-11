@@ -24,6 +24,7 @@ class UpdateProfileTest extends TestCase
             'name' => 'New Name',
             'email' => 'new@example.com',
             'phone' => '+855 12 345 678',
+            'current_password' => 'password', // a new email needs it (the factory's password)
         ]);
 
         $response

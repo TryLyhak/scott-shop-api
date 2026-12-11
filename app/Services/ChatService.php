@@ -167,6 +167,7 @@ class ChatService
     {
         $assigned = $filters['assigned'] ?? 'all';
         $search = trim((string) ($filters['search'] ?? ''));
+        $like = '%'.addcslashes($search, '%_\\').'%'; // % and _ typed by the user are plain text, not wildcards
 
         return Conversation::query()
             ->with(['customer:id,name,email', 'assignee:id,name', 'latestMessage'])
@@ -177,8 +178,8 @@ class ChatService
             ->when($assigned === 'me', fn ($query) => $query->where('assigned_to', $staff->id))
             ->when($assigned === 'unassigned', fn ($query) => $query->whereNull('assigned_to'))
             ->when($search !== '', fn ($query) => $query->whereHas('customer', fn ($customer) => $customer
-                ->where('name', 'like', "%{$search}%")
-                ->orWhere('email', 'like', "%{$search}%")))
+                ->where('name', 'like', $like)
+                ->orWhere('email', 'like', $like)))
             ->orderByDesc('last_message_at')
             ->orderByDesc('id')
             ->paginate($perPage)
