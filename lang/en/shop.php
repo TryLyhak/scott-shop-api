@@ -46,6 +46,7 @@ return [
         'placed' => 'Order placed successfully',
         'already_placed' => 'This order was already placed',
         'method_unavailable' => 'This payment method is not available right now.',
+        'provider_error' => 'The payment service did not answer. Please try again, or choose another payment method.',
         'cart_empty' => 'Your cart is empty.',
         'no_longer_available' => ':name is no longer available.',
         'choose_options_again' => ':name: please choose your options again.',

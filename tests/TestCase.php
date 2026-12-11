@@ -4,6 +4,8 @@ namespace Tests;
 
 use App\Models\Address;
 use App\Models\Category;
+use App\Models\Order;
+use App\Models\Payment;
 use App\Models\Product;
 use App\Models\Role;
 use App\Models\User;
@@ -11,13 +13,12 @@ use Database\Seeders\DeliveryZoneSeeder;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
-use RuntimeException;
-use App\Models\Order;
-use Illuminate\Support\Str;
-use Laravel\Sanctum\Sanctum;
-use App\Models\Payment;
-use Illuminate\Testing\TestResponse;
 use Illuminate\Routing\Middleware\ThrottleRequests;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
+use Laravel\Sanctum\Sanctum;
+use RuntimeException;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -43,6 +44,9 @@ abstract class TestCase extends BaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        // No test may call a real website (PayWay...): every HTTP call must be faked with Http::fake()
+        Http::preventStrayRequests();
 
         // Every test starts with the roles, permissions and delivery zones the shop needs
         $this->seed(RolePermissionSeeder::class);
@@ -77,12 +81,12 @@ abstract class TestCase extends BaseTestCase
         $category = Category::firstOrCreate(['slug' => 'test-category'], ['name' => 'Test Category']);
 
         $product = Product::create(array_merge([
-            'category_id'    => $category->id,
-            'name'           => "Test Product {$counter}",
-            'slug'           => "test-product-{$counter}",
-            'price'          => 10,
+            'category_id' => $category->id,
+            'name' => "Test Product {$counter}",
+            'slug' => "test-product-{$counter}",
+            'price' => 10,
             'stock_quantity' => 100,
-            'status'         => 'active',
+            'status' => 'active',
         ], $attributes));
 
         return $product->fresh();
@@ -92,13 +96,13 @@ abstract class TestCase extends BaseTestCase
     protected function makeAddress(User $user, array $attributes = []): Address
     {
         $address = $user->addresses()->create(array_merge([
-            'label'          => 'Home',
+            'label' => 'Home',
             'recipient_name' => $user->name,
-            'phone'          => '012 345 678',
-            'province'       => 'Phnom Penh',
-            'district'       => 'Chamkar Mon',
-            'address_line'   => 'No. 12, Street 51',
-            'is_default'     => true,
+            'phone' => '012 345 678',
+            'province' => 'Phnom Penh',
+            'district' => 'Chamkar Mon',
+            'address_line' => 'No. 12, Street 51',
+            'is_default' => true,
         ], $attributes));
 
         return $address->fresh();
@@ -120,8 +124,8 @@ abstract class TestCase extends BaseTestCase
         Sanctum::actingAs($customer);
 
         $response = $this->postJson('/api/v1/checkout', array_merge([
-            'address_id'      => $address->id,
-            'payment_method'  => 'cod',
+            'address_id' => $address->id,
+            'payment_method' => 'cod',
             'idempotency_key' => Str::random(24),
         ], $overrides))->assertCreated();
 
@@ -152,9 +156,9 @@ abstract class TestCase extends BaseTestCase
     {
         return array_merge([
             'merchant_reference' => $payment->merchant_reference,
-            'provider_reference' => 'SBX-' . Str::upper(Str::random(10)),
-            'amount'             => (float) $payment->amount,
-            'status'             => 'paid',
+            'provider_reference' => 'SBX-'.Str::upper(Str::random(10)),
+            'amount' => (float) $payment->amount,
+            'status' => 'paid',
         ], $overrides);
     }
 

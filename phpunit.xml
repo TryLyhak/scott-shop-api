@@ -32,7 +32,7 @@
         <env name="DB_DATABASE" value="scott_shop_test" force="true"/>
 
         <!-- Payment settings for tests. This secret is a fake one, only for tests. -->
-        <env name="PAYMENT_MODE" value="sandbox" force="true"/>
+        <env name="PAYMENT_MODE" value="simulated" force="true"/>
         <env name="PAYMENT_WINDOW_MINUTES" value="15" force="true"/>
         <env name="PAYMENT_SANDBOX_SECRET" value="phpunit-test-secret-not-a-real-one-0123456789" force="true"/>
     </php>

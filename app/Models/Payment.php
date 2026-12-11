@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Payment extends Model
 {
@@ -20,14 +21,19 @@ class Payment extends Model
         'merchant_reference',
         'is_sandbox',
         'qr_payload',
+        'gateway',
+        'deeplink',
+        'provider_status',
+        'checked_at',
     ];
 
     protected function casts(): array
     {
         return [
-            'amount'  => 'decimal:2',
+            'amount' => 'decimal:2',
             'paid_at' => 'datetime',
             'is_sandbox' => 'boolean',
+            'checked_at' => 'datetime',
         ];
     }
 
@@ -40,5 +46,11 @@ class Payment extends Model
     public function confirmedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'confirmed_by');
+    }
+
+    // Every conversation with the payment provider about this payment
+    public function events(): HasMany
+    {
+        return $this->hasMany(PaymentEvent::class);
     }
 }

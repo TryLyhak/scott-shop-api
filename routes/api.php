@@ -45,11 +45,14 @@ Route::prefix('v1')->group(function () {
         ]);
     });
 
-    // Sandbox payments: this route exists only while the shop runs in sandbox mode
-    if (config('payments.mode') === 'sandbox') {
+    // The simulated bank's signed confirmation: this route exists only in simulated mode
+    if (config('payments.mode') === 'simulated') {
         Route::post('/payments/sandbox/confirm', [PaymentController::class, 'sandboxConfirm'])
             ->middleware('throttle:payment-callback');
     }
+    // PayWay's callback (signature checked, then verified with Check transaction). 404 outside sandbox/production.
+    Route::post('/payments/payway/callback', [PaymentController::class, 'paywayCallback'])
+        ->middleware('throttle:payment-callback');
     Route::get('/delivery/zones', [DeliveryController::class, 'zones']);
     Route::get('/payments/methods', [PaymentController::class, 'methods']);
 
@@ -76,13 +79,16 @@ Route::prefix('v1')->group(function () {
         Route::delete('/cart', [CartController::class, 'clear']);
         Route::post('/cart/merge', [CartController::class, 'merge']);
         Route::post('/checkout', [CheckoutController::class, 'store'])->middleware('throttle:checkout');
-        if (config('payments.mode') === 'sandbox') {
+        if (config('payments.mode') === 'simulated') {
             Route::post('/payments/sandbox/{reference}/simulate', [PaymentController::class, 'sandboxSimulate'])
                 ->where('reference', '[A-Za-z0-9\-]+')
                 ->middleware('throttle:payment-simulate');
         }
         Route::get('/orders', [OrderController::class, 'index']);
         Route::get('/orders/{order}', [OrderController::class, 'show'])->whereNumber('order');
+        Route::post('/orders/{order}/payment/check', [PaymentController::class, 'check'])
+            ->whereNumber('order')
+            ->middleware('throttle:payment-check');
         Route::post('/orders/{order}/cancel', [OrderController::class, 'cancel'])
             ->whereNumber('order')
             ->middleware('throttle:order-cancel');

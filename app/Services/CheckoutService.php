@@ -12,7 +12,9 @@ use App\Notifications\LowStockAlert;
 use App\Notifications\NewOrderForStaff;
 use App\Notifications\OrderPlaced;
 use App\Payments\PaymentManager;
+use App\Payments\PaymentProviderException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
@@ -281,10 +283,21 @@ class CheckoutService
                 'amount' => $totalCents / 100,
                 'merchant_reference' => $isOnline ? $this->newMerchantReference() : null,
                 'is_sandbox' => $isOnline && $gateway->isSandbox(),
+                'gateway' => $isOnline ? $gateway->name() : null,
             ]);
 
             if ($isOnline) {
-                $payment->update($gateway->prepare($order, $payment));
+                try {
+                    // Asks the provider for the QR (PayWay: a real request; simulated: a fake text)
+                    $payment->update($gateway->prepare($order, $payment));
+                } catch (PaymentProviderException $e) {
+                    // The provider refused or is down: the whole order is rolled back, nothing is charged
+                    Log::warning('Checkout: '.$e->getMessage());
+
+                    throw ValidationException::withMessages([
+                        'payment_method' => [__('shop.checkout.provider_error')],
+                    ]);
+                }
             }
 
             // 12. The cart has become an order, so empty it

@@ -70,6 +70,9 @@ class OrderResource extends JsonResource
                 'merchant_reference' => $payment->merchant_reference,
                 // The QR text is only needed while the customer still has to pay
                 'qr_payload' => $payment->status === 'pending' ? $payment->qr_payload : null,
+                // simulated (the pretend bank) or payway; and the link that opens the ABA Mobile app
+                'gateway' => $payment->gateway,
+                'deeplink' => $payment->status === 'pending' ? $payment->deeplink : null,
             ])->values()),
             'created_at' => $this->created_at,
         ];

@@ -70,7 +70,8 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('checkout', $perUser(10));
         RateLimiter::for('delivery-quote', $perUser(60)); // coupon guessing has its own guard (CouponService)
         RateLimiter::for('order-cancel', $perUser(10));
-        RateLimiter::for('payment-simulate', $perUser(20)); // sandbox only
+        RateLimiter::for('payment-simulate', $perUser(20)); // simulated mode only
+        RateLimiter::for('payment-check', $perUser(30));    // the order page asks every few seconds
 
         // Writing
         RateLimiter::for('review-create', $perUser(10));

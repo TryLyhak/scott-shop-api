@@ -2,30 +2,72 @@
 
 namespace App\Payments;
 
+use App\Models\Payment;
+use App\Payments\PayWay\PayWayGateway;
 use InvalidArgumentException;
 use RuntimeException;
 
 // Picks the right gateway for a payment method and the current payment mode
 class PaymentManager
 {
+    public function mode(): string
+    {
+        return (string) config('payments.mode');
+    }
+
+    /**
+     * The gateway that takes NEW payments for this method right now.
+     * Throws RuntimeException when the method cannot be used (no driver, no keys, wrong mode):
+     * the method is then not offered, and checkout refuses it.
+     */
     public function gateway(string $method): PaymentGateway
     {
         if (! in_array($method, config('payments.methods'), true)) {
             throw new InvalidArgumentException("Unknown online payment method: {$method}");
         }
 
-        return match (config('payments.mode')) {
-            'sandbox' => new SandboxGateway(),
-            // Live gateways (real KHQR, ABA, ACLEDA) are added here when merchant credentials exist.
-            // Until then, nothing can switch real payments on by accident.
-            default => throw new RuntimeException(
-                'Live payments are not configured. Set PAYMENT_MODE=sandbox, or add a live gateway.'
-            ),
+        $gateway = match ($this->mode()) {
+            // The pretend bank: never on a production server, whatever .env says
+            'simulated' => app()->isProduction() ? null : new SimulatedGateway,
+            // ABA through PayWay. KHQR comes next; ACLEDA has no driver yet, so it stays unavailable.
+            'sandbox', 'production' => $method === 'aba' ? PayWayGateway::fromConfig($this->mode() === 'sandbox') : null,
+            default => null,
+        };
+
+        if ($gateway === null || ! $gateway->isConfigured()) {
+            throw new RuntimeException("The {$method} payment method is not available in \"{$this->mode()}\" mode.");
+        }
+
+        return $gateway;
+    }
+
+    /**
+     * The gateway that created an EXISTING payment, to check or close it later.
+     * A PayWay sandbox payment is always checked in the sandbox, even if the mode changed since.
+     */
+    public function gatewayFor(Payment $payment): PaymentGateway
+    {
+        return match ($payment->gateway) {
+            'payway' => PayWayGateway::fromConfig($payment->is_sandbox),
+            default => new SimulatedGateway,
         };
     }
 
+    // True while no real money can move (simulated or the provider's test system)
     public function isSandbox(): bool
     {
-        return config('payments.mode') === 'sandbox';
+        return $this->mode() !== 'production';
+    }
+
+    // The pretend bank is in use (its demo routes exist only then)
+    public function isSimulated(): bool
+    {
+        return $this->mode() === 'simulated' && ! app()->isProduction();
+    }
+
+    // PayWay's callback route works in these modes
+    public function usesPayWay(): bool
+    {
+        return in_array($this->mode(), ['sandbox', 'production'], true);
     }
 }

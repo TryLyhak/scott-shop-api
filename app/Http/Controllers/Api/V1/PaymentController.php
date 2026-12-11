@@ -3,9 +3,12 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\Order;
 use App\Models\Payment;
 use App\Payments\PaymentManager;
+use App\Payments\PayWay\PayWayGateway;
 use App\Services\PaymentConfirmationService;
+use App\Services\PaymentVerificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -28,6 +31,8 @@ class PaymentController extends Controller
 
         return response()->json([
             'data' => [
+                // simulated | sandbox | production: the shop shows a "sandbox" label unless production
+                'mode' => $payments->mode(),
                 'sandbox' => $payments->isSandbox(),
                 'methods' => ['cod', ...$online],
             ],
@@ -41,8 +46,8 @@ class PaymentController extends Controller
         PaymentManager $payments,
         PaymentConfirmationService $confirmations,
     ): JsonResponse {
-        // This route only exists in sandbox mode
-        if (! $payments->isSandbox()) {
+        // This route only works with the simulated bank
+        if (! $payments->isSimulated()) {
             abort(404);
         }
 
@@ -86,13 +91,14 @@ class PaymentController extends Controller
         PaymentConfirmationService $confirmations,
         string $reference,
     ): JsonResponse {
-        if (! $payments->isSandbox() || ! app()->environment('local')) {
+        if (! $payments->isSimulated() || ! app()->environment('local')) {
             abort(404);
         }
 
         // Only a sandbox payment of one of the customer's own orders
         $payment = Payment::where('merchant_reference', $reference)
             ->where('is_sandbox', true)
+            ->where(fn ($query) => $query->where('gateway', 'simulated')->orWhereNull('gateway'))
             ->whereHas('order', fn ($query) => $query->where('user_id', $request->user()->id))
             ->firstOrFail();
 
@@ -107,5 +113,59 @@ class PaymentController extends Controller
         );
 
         return response()->json(['message' => __('shop.payment.sandbox_completed')]);
+    }
+
+    // POST /api/v1/payments/payway/callback  (public, called by PayWay after a payment).
+    // The callback only WAKES US UP: the order is paid only if Check transaction says so.
+    public function paywayCallback(Request $request, PaymentManager $payments, PaymentVerificationService $verifier): JsonResponse
+    {
+        if (! $payments->usesPayWay()) {
+            abort(404);
+        }
+
+        $fields = $request->json()->all();
+        $gateway = PayWayGateway::fromConfig($payments->mode() === 'sandbox');
+
+        // Verify the signature BEFORE reading anything else, so unsigned requests learn nothing
+        if (! $gateway->isConfigured() || ! $gateway->isValidCallback($fields, (string) $request->header('X-PayWay-HMAC-SHA512', ''))) {
+            return response()->json(['message' => 'Invalid signature.'], 401);
+        }
+
+        $payment = Payment::where('gateway', 'payway')
+            ->where('merchant_reference', (string) ($fields['tran_id'] ?? ''))
+            ->first();
+
+        if (! $payment) {
+            return response()->json(['message' => __('shop.payment.not_found')], 404);
+        }
+
+        $payment->events()->create([
+            'type' => 'callback',
+            'result' => (string) ($fields['status'] ?? ''),
+            'data' => collect($fields)->only(['tran_id', 'apv', 'status', 'payment_amount', 'payment_currency', 'total_amount', 'transaction_date', 'payment_type', 'bank_name'])->all(),
+        ]);
+
+        $payment = $verifier->verify($payment, force: true);
+
+        return response()->json(['message' => 'OK', 'data' => ['payment_status' => $payment->status]]);
+    }
+
+    // POST /api/v1/orders/{order}/payment/check  (needs a login: the order's owner).
+    // The order page calls it while waiting: the server asks the provider (never the browser's word).
+    public function check(Request $request, PaymentVerificationService $verifier, int $order): JsonResponse
+    {
+        $order = Order::where('user_id', $request->user()->id)->findOrFail($order);
+
+        $payment = $order->payments()
+            ->whereNotNull('merchant_reference')
+            ->where('status', 'pending')
+            ->latest('id')
+            ->first();
+
+        if ($payment) {
+            $verifier->verify($payment);
+        }
+
+        return response()->json(['data' => ['payment_status' => $order->fresh()->payment_status]]);
     }
 }
