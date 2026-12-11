@@ -44,18 +44,21 @@ class ProductController extends Controller
             $query->where('brand', $filters['brand']);
         }
 
-        // Price filters use the price the customer actually pays (sale price if set)
+        // Price filters and sorting use the price the customer pays (a lower sale price,
+        // or the cheapest active variant). See Product::catalogPriceSql().
+        $catalogPrice = Product::catalogPriceSql();
+
         if (isset($filters['min_price'])) {
-            $query->whereRaw('COALESCE(sale_price, price) >= ?', [$filters['min_price']]);
+            $query->whereRaw("{$catalogPrice} >= ?", [$filters['min_price']]);
         }
         if (isset($filters['max_price'])) {
-            $query->whereRaw('COALESCE(sale_price, price) <= ?', [$filters['max_price']]);
+            $query->whereRaw("{$catalogPrice} <= ?", [$filters['max_price']]);
         }
 
-        // Sorting (newest is the default)
+        // Sorting (newest is the default). The id keeps products with the same price in a fixed order.
         match ($filters['sort'] ?? 'newest') {
-            'price_asc' => $query->orderByRaw('COALESCE(sale_price, price) asc'),
-            'price_desc' => $query->orderByRaw('COALESCE(sale_price, price) desc'),
+            'price_asc' => $query->orderByRaw("{$catalogPrice} asc")->orderBy('id'),
+            'price_desc' => $query->orderByRaw("{$catalogPrice} desc")->orderBy('id'),
             default => $query->orderByDesc('created_at')->orderByDesc('id'),
         };
 

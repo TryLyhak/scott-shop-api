@@ -63,7 +63,7 @@ class OrderController extends Controller
     // GET /api/v1/admin/orders/{order}  (needs orders.view)
     public function show(int $order): AdminOrderResource
     {
-        $record = Order::with(['user', 'items', 'statusHistories.changedBy', 'payments.confirmedBy'])
+        $record = Order::with(['user', 'items', 'statusHistories.changedBy', 'payments.confirmedBy', 'loyaltyTransactions'])
             ->findOrFail($order);
 
         return new AdminOrderResource($record);

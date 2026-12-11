@@ -267,6 +267,6 @@ class OrderService
     // Everything the admin screens need to show one order
     private function withDetails(Order $order): Order
     {
-        return $order->load(['user', 'items', 'statusHistories.changedBy', 'payments.confirmedBy']);
+        return $order->load(['user', 'items', 'statusHistories.changedBy', 'payments.confirmedBy', 'loyaltyTransactions']);
     }
 }

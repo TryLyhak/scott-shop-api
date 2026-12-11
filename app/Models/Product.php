@@ -83,6 +83,29 @@ class Product extends Model
             ->whereHas('flashSale', fn (Builder $sale) => $sale->live());
     }
 
+    /**
+     * SQL for the price the catalogue filters and sorts by: what a shopper pays without a flash sale.
+     * Flash prices are left out on purpose: they change every few hours.
+     *
+     * - A product: its sale price, but only when it is lower than the normal price.
+     * - A product with variants: the cheapest ACTIVE variant ("From $15"). A variant without
+     *   its own price uses the product price. No active variant: the product's own price.
+     */
+    public static function catalogPriceSql(): string
+    {
+        $productPrice = 'CASE WHEN products.sale_price IS NOT NULL AND products.sale_price < products.price '
+            .'THEN products.sale_price ELSE products.price END';
+
+        $variantPrice = 'CASE WHEN v.sale_price IS NOT NULL AND v.sale_price < COALESCE(v.price, products.price) '
+            .'THEN v.sale_price ELSE COALESCE(v.price, products.price) END';
+
+        $cheapestVariant = "(SELECT MIN({$variantPrice}) FROM product_variants v "
+            .'WHERE v.product_id = products.id AND v.is_active = 1)';
+
+        return "(CASE WHEN products.has_variants = 1 THEN COALESCE({$cheapestVariant}, {$productPrice}) "
+            ."ELSE {$productPrice} END)";
+    }
+
     // The buyable versions of this product (only used when has_variants is true)
     public function variants(): HasMany
     {

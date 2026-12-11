@@ -19,8 +19,15 @@ class AdminOrderResource extends JsonResource
             'subtotal' => (float) $this->subtotal,
             'delivery_fee' => (float) $this->delivery_fee,
             'discount_total' => (float) $this->discount_total,
+            'coupon_code' => $this->coupon_code,
             'loyalty_points_used' => (int) $this->loyalty_points_used,
             'loyalty_discount' => (float) $this->loyalty_discount,
+            // Points this order earned for the customer (0 until delivered, and 0 again after a return).
+            // Only on the order page and after a status change, where the history is loaded.
+            'loyalty_points_earned' => $this->whenLoaded(
+                'loyaltyTransactions',
+                fn () => (int) $this->loyaltyTransactions->whereIn('type', ['earned', 'reversed'])->sum('points'),
+            ),
             'total' => (float) $this->total,
 
             // What the admin screen needs to show its buttons

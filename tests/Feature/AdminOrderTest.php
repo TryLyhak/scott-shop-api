@@ -2,10 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Models\Coupon;
 use App\Models\Order;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\LoyaltyService;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
@@ -17,14 +19,14 @@ class AdminOrderTest extends TestCase
     {
         return $this->patchJson("/api/v1/admin/orders/{$order->id}/status", array_filter([
             'status' => $status,
-            'note'   => $note,
+            'note' => $note,
         ]));
     }
 
     // A staff member with a role that holds exactly these permissions
     private function makeStaffWith(array $permissions): User
     {
-        $role = Role::create(['name' => 'custom-' . Str::random(6), 'display_name' => 'Custom']);
+        $role = Role::create(['name' => 'custom-'.Str::random(6), 'display_name' => 'Custom']);
         $role->permissions()->attach(Permission::whereIn('name', $permissions)->pluck('id'));
 
         $user = User::factory()->create();
@@ -62,7 +64,7 @@ class AdminOrderTest extends TestCase
         $this->getJson('/api/v1/admin/orders?status=pending')->assertJsonCount(2, 'data');
         $this->getJson('/api/v1/admin/orders?status=shipped')->assertJsonCount(0, 'data');
 
-        $this->getJson('/api/v1/admin/orders?search=' . $cash->order_number)
+        $this->getJson('/api/v1/admin/orders?search='.$cash->order_number)
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.order_number', $cash->order_number);
 
@@ -99,6 +101,45 @@ class AdminOrderTest extends TestCase
         $this->getJson('/api/v1/admin/orders/99999')->assertNotFound();
     }
 
+    public function test_the_order_page_shows_the_coupon_and_the_points(): void
+    {
+        Coupon::create(['code' => 'TEN', 'type' => 'percent', 'value' => 10, 'is_active' => true]);
+        $customer = $this->makeCustomer();
+        app(LoyaltyService::class)->adjust($this->makeStaff('super_admin'), $customer, 1000, 'Test points');
+
+        // $100 - $10 coupon - $10 points (1000 points) = $80 of goods
+        $order = $this->placeOrder($customer, $this->makeProduct(['price' => 100]), 1, [
+            'coupon_code' => 'TEN',
+            'redeem_points' => 1000,
+        ]);
+
+        Sanctum::actingAs($this->makeStaff('store_manager'));
+
+        // Before delivery: the coupon and the points used, nothing earned yet
+        $page = $this->getJson("/api/v1/admin/orders/{$order->id}")
+            ->assertOk()
+            ->assertJsonPath('data.coupon_code', 'TEN')
+            ->assertJsonPath('data.loyalty_points_used', 1000)
+            ->assertJsonPath('data.loyalty_points_earned', 0);
+        $this->assertEquals(10, $page->json('data.discount_total'));
+        $this->assertEquals(10, $page->json('data.loyalty_discount'));
+
+        foreach (['confirmed', 'processing', 'ready_to_ship', 'shipped'] as $status) {
+            $this->patchStatus($order, $status)->assertOk();
+        }
+
+        // The answer to "delivered" already shows the points the order earned
+        $this->patchStatus($order, 'delivered')
+            ->assertOk()
+            ->assertJsonPath('data.loyalty_points_earned', 80);
+
+        // The list does not load the points history, so it leaves that field out
+        $this->getJson('/api/v1/admin/orders')
+            ->assertOk()
+            ->assertJsonPath('data.0.coupon_code', 'TEN')
+            ->assertJsonMissingPath('data.0.loyalty_points_earned');
+    }
+
     public function test_staff_can_move_a_cash_order_through_its_whole_life(): void
     {
         $order = $this->placeOrder($this->makeCustomer(), $this->makeProduct());
@@ -119,14 +160,14 @@ class AdminOrderTest extends TestCase
 
         // Each change records who made it, and the note is kept
         $this->assertDatabaseHas('order_status_histories', [
-            'order_id'   => $order->id,
-            'to_status'  => 'delivered',
+            'order_id' => $order->id,
+            'to_status' => 'delivered',
             'changed_by' => $staff->id,
         ]);
         $this->assertDatabaseHas('order_status_histories', [
-            'order_id'  => $order->id,
+            'order_id' => $order->id,
             'to_status' => 'confirmed',
-            'note'      => 'Checked the stock',
+            'note' => 'Checked the stock',
         ]);
     }
 
@@ -207,9 +248,9 @@ class AdminOrderTest extends TestCase
         $this->assertEquals(100, $product->fresh()->stock_quantity);
         $this->assertSame('cancelled', $order->payments()->firstOrFail()->status);
         $this->assertDatabaseHas('order_status_histories', [
-            'order_id'   => $order->id,
-            'to_status'  => 'cancelled',
-            'note'       => 'Customer called',
+            'order_id' => $order->id,
+            'to_status' => 'cancelled',
+            'note' => 'Customer called',
             'changed_by' => $staff->id,
         ]);
     }
