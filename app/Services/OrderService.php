@@ -33,13 +33,13 @@ class OrderService
 
             if ($order->status !== 'pending') {
                 throw ValidationException::withMessages([
-                    'order' => ['This order can no longer be cancelled online. Please contact us.'],
+                    'order' => [__('shop.order.cannot_cancel')],
                 ]);
             }
 
             if ($order->payment_status !== 'pending') {
                 throw ValidationException::withMessages([
-                    'order' => ['This order has a payment and must be cancelled by our staff. Please contact us.'],
+                    'order' => [__('shop.order.has_payment')],
                 ]);
             }
 

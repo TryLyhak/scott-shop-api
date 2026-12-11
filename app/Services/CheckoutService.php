@@ -50,7 +50,7 @@ class CheckoutService
                     $gateway = $this->payments->gateway($data['payment_method']);
                 } catch (RuntimeException) {
                     throw ValidationException::withMessages([
-                        'payment_method' => ['This payment method is not available right now.'],
+                        'payment_method' => [__('shop.checkout.method_unavailable')],
                     ]);
                 }
             }
@@ -61,7 +61,7 @@ class CheckoutService
             $items = $cart ? $cart->items()->get() : collect();
 
             if ($items->isEmpty()) {
-                throw ValidationException::withMessages(['cart' => ['Your cart is empty.']]);
+                throw ValidationException::withMessages(['cart' => [__('shop.checkout.cart_empty')]]);
             }
 
             // 4. Lock the product rows (in id order, which avoids deadlocks) and read the real stock
@@ -87,23 +87,24 @@ class CheckoutService
             foreach ($items as $item) {
                 $product = $products->get($item->product_id);
                 $variant = $item->variant_id ? $variants->get($item->variant_id) : null;
-                $name = $product?->name ?? 'A product';
+                // The product name in the customer's language (name_km for Khmer, when it is filled in)
+                $name = $product?->displayName() ?? __('shop.checkout.a_product');
 
                 if (! $product || $product->status !== 'active') {
-                    $problems[] = "{$name} is no longer available.";
+                    $problems[] = __('shop.checkout.no_longer_available', ['name' => $name]);
 
                     continue;
                 }
 
                 // VARIANT: a product with variants needs a valid, active variant on every line
                 if ($product->has_variants && ! $variant) {
-                    $problems[] = "{$name}: please choose your options again.";
+                    $problems[] = __('shop.checkout.choose_options_again', ['name' => $name]);
 
                     continue;
                 }
 
                 if ($item->variant_id && (! $variant || $variant->product_id !== $product->id)) {
-                    $problems[] = "{$name} is no longer available.";
+                    $problems[] = __('shop.checkout.no_longer_available', ['name' => $name]);
 
                     continue;
                 }
@@ -112,7 +113,7 @@ class CheckoutService
                     $name .= ' ('.$this->variantLabel($variant).')';
 
                     if (! $variant->is_active) {
-                        $problems[] = "{$name} is no longer available.";
+                        $problems[] = __('shop.checkout.no_longer_available', ['name' => $name]);
 
                         continue;
                     }
@@ -122,11 +123,11 @@ class CheckoutService
                 $stock = $variant ? $variant->stock_quantity : $product->stock_quantity;
 
                 if ($stock <= 0) {
-                    $problems[] = "{$name} is out of stock.";
+                    $problems[] = __('shop.checkout.out_of_stock', ['name' => $name]);
                 } elseif ($item->quantity > $stock) {
-                    $problems[] = "Only {$stock} of {$name} in stock.";
+                    $problems[] = __('shop.checkout.only_in_stock', ['stock' => $stock, 'name' => $name]);
                 } elseif ($item->quantity > CartService::MAX_PER_ITEM) {
-                    $problems[] = 'You can order at most '.CartService::MAX_PER_ITEM." of {$name}.";
+                    $problems[] = __('shop.checkout.max_per_item', ['max' => CartService::MAX_PER_ITEM, 'name' => $name]);
                 }
             }
 
@@ -179,7 +180,7 @@ class CheckoutService
 
             if (! $quote) {
                 throw ValidationException::withMessages([
-                    'address_id' => ['We do not deliver to this province yet.'],
+                    'address_id' => [__('shop.checkout.no_delivery')],
                 ]);
             }
 
@@ -273,7 +274,12 @@ class CheckoutService
     // "M / Black": the chosen values, for messages
     private function variantLabel(ProductVariant $variant): string
     {
-        return $variant->values->pluck('value')->implode(' / ');
+        // The option values in the customer's language, e.g. "M / Black" or "M / ខ្មៅ"
+        $khmer = app()->getLocale() === 'km';
+
+        return $variant->values
+            ->map(fn ($value) => $khmer && filled($value->value_km) ? $value->value_km : $value->value)
+            ->implode(' / ');
     }
 
     // The options as they are at this moment, kept inside the order item

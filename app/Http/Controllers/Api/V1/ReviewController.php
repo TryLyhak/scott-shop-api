@@ -46,7 +46,7 @@ class ReviewController extends Controller
             ->first();
 
         return response()->json([
-            'data'          => $review ? new ReviewResource($review) : null,
+            'data' => $review ? new ReviewResource($review) : null,
             'has_purchased' => $this->reviews->hasPurchased($user, $product),
         ]);
     }
@@ -61,7 +61,7 @@ class ReviewController extends Controller
         // Only customers who received the product can review it
         if (! $this->reviews->hasPurchased($user, $product)) {
             return response()->json([
-                'message' => 'You can review a product only after an order with it has been delivered.',
+                'message' => __('shop.review.not_delivered'),
             ], 403);
         }
 
@@ -71,7 +71,7 @@ class ReviewController extends Controller
             ->exists();
 
         $conflict = response()->json([
-            'message' => 'You have already reviewed this product. You can edit your review instead.',
+            'message' => __('shop.review.already_reviewed'),
         ], 409);
 
         if ($alreadyReviewed) {
@@ -82,8 +82,8 @@ class ReviewController extends Controller
             $review = Review::create([
                 ...$request->validated(),
                 'product_id' => $product->id,
-                'user_id'    => $user->id,
-                'status'     => 'pending', // staff approve it before the public sees it
+                'user_id' => $user->id,
+                'status' => 'pending', // staff approve it before the public sees it
             ]);
         } catch (UniqueConstraintViolationException) {
             // Two requests at the same moment: the unique index stopped the second one
@@ -91,8 +91,8 @@ class ReviewController extends Controller
         }
 
         return response()->json([
-            'message' => 'Thank you! Your review will appear after it has been approved.',
-            'data'    => new ReviewResource($review->load('user:id,name')),
+            'message' => __('shop.review.thanks'),
+            'data' => new ReviewResource($review->load('user:id,name')),
         ], 201);
     }
 
@@ -110,8 +110,8 @@ class ReviewController extends Controller
         $this->reviews->refreshProductStats($review->product_id);
 
         return response()->json([
-            'message' => 'Your review was updated and will appear again after it has been approved.',
-            'data'    => new ReviewResource($review->load('user:id,name')),
+            'message' => __('shop.review.updated'),
+            'data' => new ReviewResource($review->load('user:id,name')),
         ]);
     }
 
@@ -123,6 +123,6 @@ class ReviewController extends Controller
         $review->delete();
         $this->reviews->refreshProductStats($review->product_id);
 
-        return response()->json(['message' => 'Your review was deleted.']);
+        return response()->json(['message' => __('shop.review.deleted')]);
     }
 }

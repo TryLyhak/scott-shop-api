@@ -14,7 +14,7 @@ class EnsureAccountIsActive
         $user = $request->user();
 
         if ($user && ! $user->is_active) {
-            return response()->json(['message' => 'This account has been disabled.'], 403);
+            return response()->json(['message' => __('shop.auth.account_disabled')], 403);
         }
 
         return $next($request);

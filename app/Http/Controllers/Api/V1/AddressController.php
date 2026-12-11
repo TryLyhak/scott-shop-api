@@ -30,7 +30,7 @@ class AddressController extends Controller
         $user = $request->user();
 
         if ($user->addresses()->count() >= self::MAX_ADDRESSES) {
-            return response()->json(['message' => 'You can save at most ' . self::MAX_ADDRESSES . ' addresses.'], 422);
+            return response()->json(['message' => __('shop.address.limit', ['max' => self::MAX_ADDRESSES])], 422);
         }
 
         $data = $request->validated();
@@ -47,8 +47,8 @@ class AddressController extends Controller
         });
 
         return response()->json([
-            'message' => 'Address saved',
-            'data'    => new AddressResource($address),
+            'message' => __('shop.address.saved'),
+            'data' => new AddressResource($address),
         ], 201);
     }
 
@@ -72,8 +72,8 @@ class AddressController extends Controller
         });
 
         return response()->json([
-            'message' => 'Address updated',
-            'data'    => new AddressResource($record->fresh()),
+            'message' => __('shop.address.updated'),
+            'data' => new AddressResource($record->fresh()),
         ]);
     }
 
@@ -88,8 +88,8 @@ class AddressController extends Controller
         });
 
         return response()->json([
-            'message' => 'Default address updated',
-            'data'    => AddressResource::collection(
+            'message' => __('shop.address.default_updated'),
+            'data' => AddressResource::collection(
                 $request->user()->addresses()->orderByDesc('is_default')->orderBy('id')->get()
             ),
         ]);
@@ -108,7 +108,7 @@ class AddressController extends Controller
             $request->user()->addresses()->latest('id')->first()?->update(['is_default' => true]);
         }
 
-        return response()->json(['message' => 'Address deleted']);
+        return response()->json(['message' => __('shop.address.deleted')]);
     }
 
     // Finds an address only among this customer's own. Anything else gives a 404.

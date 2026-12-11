@@ -1,0 +1,106 @@
+<?php
+
+// The API's own messages that reach customers (the shop). Khmer copy: lang/km/shop.php.
+// :name, :count and so on are filled in by __('shop.key', ['name' => ...]).
+
+return [
+    // Sign in, register and the account
+    'auth' => [
+        'registered' => 'Registration successful',
+        'invalid' => 'Invalid email or password',
+        'disabled' => 'This account has been disabled',
+        'logged_in' => 'Login successful',
+        'profile_updated' => 'Profile updated successfully',
+        'logged_out' => 'Logged out successfully',
+        'account_disabled' => 'This account has been disabled.',
+        'no_permission' => 'You do not have permission to do this.',
+    ],
+
+    'address' => [
+        'limit' => 'You can save at most :max addresses.',
+        'saved' => 'Address saved',
+        'updated' => 'Address updated',
+        'default_updated' => 'Default address updated',
+        'deleted' => 'Address deleted',
+    ],
+
+    'cart' => [
+        'added' => 'Product added to cart',
+        'quantity_updated' => 'Cart quantity updated',
+        'merged' => 'Cart merged',
+        'removed' => 'Product removed from cart',
+        'emptied' => 'Cart emptied',
+        'no_options' => 'This product has no options to choose.',
+        'choose_options' => 'Please choose your options.',
+        'option_missing' => 'This option does not exist for this product.',
+        'unavailable' => 'This product is not available.',
+        'option_unavailable' => 'This option is not available.',
+        'out_of_stock' => 'This product is out of stock.',
+        'only_in_stock' => 'Only :stock in stock.',
+        'only_in_stock_have' => 'Only :stock in stock. You already have :current in your cart.',
+        'max_per_item' => 'You can order at most :max of one product.',
+    ],
+
+    'checkout' => [
+        'placed' => 'Order placed successfully',
+        'already_placed' => 'This order was already placed',
+        'method_unavailable' => 'This payment method is not available right now.',
+        'cart_empty' => 'Your cart is empty.',
+        'no_longer_available' => ':name is no longer available.',
+        'choose_options_again' => ':name: please choose your options again.',
+        'out_of_stock' => ':name is out of stock.',
+        'only_in_stock' => 'Only :stock of :name in stock.',
+        'max_per_item' => 'You can order at most :max of :name.',
+        'no_delivery' => 'We do not deliver to this province yet.',
+        'a_product' => 'A product',
+    ],
+
+    'coupon' => [
+        'invalid' => 'This coupon code is not valid.',
+        'not_started' => 'This coupon is not active yet.',
+        'expired' => 'This coupon has expired.',
+        'min_spend' => 'Spend at least $:amount to use this coupon.',
+        'used_up' => 'This coupon has been fully used.',
+        'already_used' => 'You have already used this coupon.',
+        'no_discount' => 'This coupon gives no discount on your cart.',
+    ],
+
+    'points' => [
+        'paused' => 'Loyalty points cannot be used right now.',
+        'minimum' => 'Use at least :minimum points.',
+        'balance' => 'You only have :balance points.',
+        'maximum' => 'You can use at most :maximum points on this order (:percent% of the goods).',
+    ],
+
+    'order' => [
+        'cancelled' => 'Order cancelled',
+        'cannot_cancel' => 'This order can no longer be cancelled online. Please contact us.',
+        'has_payment' => 'This order has a payment and must be cancelled by our staff. Please contact us.',
+    ],
+
+    'payment' => [
+        'confirmed' => 'Payment confirmed',
+        'already_processed' => 'Payment was already processed',
+        'sandbox_completed' => 'Sandbox payment completed',
+        'not_found' => 'Payment not found.',
+        'other_transaction' => 'This payment was already completed with a different transaction.',
+        'not_pending' => 'A :status payment can no longer be completed.',
+        'order_cancelled' => 'This order was cancelled, so the payment cannot be applied to it.',
+        'amount_mismatch' => 'The amount does not match the payment.',
+        'reference_used' => 'This transaction number was already used.',
+    ],
+
+    'review' => [
+        'not_delivered' => 'You can review a product only after an order with it has been delivered.',
+        'already_reviewed' => 'You have already reviewed this product. You can edit your review instead.',
+        'thanks' => 'Thank you! Your review will appear after it has been approved.',
+        'updated' => 'Your review was updated and will appear again after it has been approved.',
+        'deleted' => 'Your review was deleted.',
+    ],
+
+    'wishlist' => [
+        'full' => 'Your wishlist is full. Remove a product before adding another.',
+        'added' => 'Added to your wishlist.',
+        'removed' => 'Removed from your wishlist.',
+    ],
+];

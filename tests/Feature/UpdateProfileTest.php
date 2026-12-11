@@ -75,4 +75,33 @@ class UpdateProfileTest extends TestCase
             'phone' => null,
         ])->assertUnauthorized();
     }
+
+    public function test_a_customer_can_save_their_language_and_only_en_or_km_is_accepted(): void
+    {
+        $customer = $this->makeCustomer(['email' => 'lang@test.com']);
+        Sanctum::actingAs($customer);
+
+        // Khmer is saved and returned
+        $this->patchJson('/api/v1/auth/me', [
+            'name' => $customer->name,
+            'email' => 'lang@test.com',
+            'language' => 'km',
+        ])->assertOk()->assertJsonPath('user.language', 'km');
+        $this->assertSame('km', $customer->fresh()->language);
+
+        // An unknown language is refused and the saved one stays
+        $this->patchJson('/api/v1/auth/me', [
+            'name' => $customer->name,
+            'email' => 'lang@test.com',
+            'language' => 'fr',
+        ])->assertUnprocessable()->assertJsonValidationErrors('language');
+        $this->assertSame('km', $customer->fresh()->language);
+
+        // Leaving it out keeps the saved language
+        $this->patchJson('/api/v1/auth/me', [
+            'name' => 'New Name',
+            'email' => 'lang@test.com',
+        ])->assertOk();
+        $this->assertSame('km', $customer->fresh()->language);
+    }
 }

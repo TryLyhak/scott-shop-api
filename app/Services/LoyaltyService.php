@@ -86,23 +86,23 @@ class LoyaltyService
         }
 
         if (! $this->enabled()) {
-            $this->fail('Loyalty points cannot be used right now.');
+            $this->fail(__('shop.points.paused'));
         }
 
         $minimum = (int) config('loyalty.min_redeem');
         if ($points < $minimum) {
-            $this->fail("Use at least {$minimum} points.");
+            $this->fail(__('shop.points.minimum', ['minimum' => $minimum]));
         }
 
         $balance = $lock ? $this->lockedAccount($user->id)->balance : $this->balanceOf($user);
         if ($points > $balance) {
-            $this->fail('You only have '.max(0, $balance).' points.');
+            $this->fail(__('shop.points.balance', ['balance' => max(0, $balance)]));
         }
 
         $maximum = $this->maxPointsFor($eligibleCents);
         if ($points > $maximum) {
             $percent = (int) config('loyalty.max_redeem_percent');
-            $this->fail("You can use at most {$maximum} points on this order ({$percent}% of the goods).");
+            $this->fail(__('shop.points.maximum', ['maximum' => $maximum, 'percent' => $percent]));
         }
 
         // A discount can never be larger than the goods (the maximum already makes sure, this is a safety net)

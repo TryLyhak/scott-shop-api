@@ -36,7 +36,7 @@ class OrderController extends Controller
         $cancelled = $orders->cancelByCustomer($request->user(), $order);
 
         return response()->json([
-            'message' => 'Order cancelled',
+            'message' => __('shop.order.cancelled'),
             'data' => new OrderResource($cancelled),
         ]);
     }

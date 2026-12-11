@@ -54,14 +54,14 @@ class WishlistController extends Controller
             && $wishlist->items()->count() >= self::MAX_ITEMS
         ) {
             return response()->json([
-                'message' => 'Your wishlist is full. Remove a product before adding another.',
+                'message' => __('shop.wishlist.full'),
             ], 422);
         }
 
         $item = $wishlist->items()->firstOrCreate(['product_id' => $product->id]);
 
         return response()->json(
-            ['message' => 'Added to your wishlist.'],
+            ['message' => __('shop.wishlist.added')],
             $item->wasRecentlyCreated ? 201 : 200,
         );
     }
@@ -74,7 +74,7 @@ class WishlistController extends Controller
             ->where('product_id', $product->id)
             ->delete();
 
-        return response()->json(['message' => 'Removed from your wishlist.']);
+        return response()->json(['message' => __('shop.wishlist.removed')]);
     }
 
     // The wishlist of the signed-in user (created on first use)

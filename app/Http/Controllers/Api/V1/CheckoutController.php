@@ -16,8 +16,8 @@ class CheckoutController extends Controller
         [$order, $created] = $checkout->placeOrder($request->user(), $request->validated());
 
         return response()->json([
-            'message' => $created ? 'Order placed successfully' : 'This order was already placed',
-            'data'    => new OrderResource($order),
+            'message' => $created ? __('shop.checkout.placed') : __('shop.checkout.already_placed'),
+            'data' => new OrderResource($order),
         ], $created ? 201 : 200);
     }
 }

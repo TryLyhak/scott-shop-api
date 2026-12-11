@@ -41,6 +41,12 @@ class Product extends Model
     }
 
     // The category this product belongs to
+    // The name in the language of this request: name_km for Khmer when it is filled in, otherwise the English name
+    public function displayName(): string
+    {
+        return app()->getLocale() === 'km' && filled($this->name_km) ? $this->name_km : $this->name;
+    }
+
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);

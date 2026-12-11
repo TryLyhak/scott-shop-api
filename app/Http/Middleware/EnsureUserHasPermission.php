@@ -20,12 +20,12 @@ class EnsureUserHasPermission
 
         // A disabled account is refused, even if its token is still valid
         if (! $user->is_active) {
-            return response()->json(['message' => 'This account has been disabled.'], 403);
+            return response()->json(['message' => __('shop.auth.account_disabled')], 403);
         }
 
         // Logged in, but none of the user's roles give this permission
         if (! $user->hasPermission($permission)) {
-            return response()->json(['message' => 'You do not have permission to do this.'], 403);
+            return response()->json(['message' => __('shop.auth.no_permission')], 403);
         }
 
         return $next($request);

@@ -12,7 +12,6 @@ use Illuminate\Support\Str;
 
 class PaymentController extends Controller
 {
-
     // GET /api/v1/payments/methods  (public): which payment methods work right now
     public function methods(PaymentManager $payments): JsonResponse
     {
@@ -34,6 +33,7 @@ class PaymentController extends Controller
             ],
         ]);
     }
+
     // POST /api/v1/payments/sandbox/confirm  (public, but protected by a signature).
     // It has the same shape as a real bank callback: the body is signed with a secret.
     public function sandboxConfirm(
@@ -58,8 +58,8 @@ class PaymentController extends Controller
         $data = $request->validate([
             'merchant_reference' => ['required', 'string', 'max:64'],
             'provider_reference' => ['required', 'string', 'max:100', 'regex:/^[A-Za-z0-9_\-]+$/'],
-            'amount'             => ['required', 'numeric', 'min:0'],
-            'status'             => ['required', 'in:paid'],
+            'amount' => ['required', 'numeric', 'min:0'],
+            'status' => ['required', 'in:paid'],
         ]);
 
         [$payment, $alreadyProcessed] = $confirmations->confirm(
@@ -69,9 +69,9 @@ class PaymentController extends Controller
         );
 
         return response()->json([
-            'message' => $alreadyProcessed ? 'Payment was already processed' : 'Payment confirmed',
-            'data'    => [
-                'order_number'   => $payment->order->order_number,
+            'message' => $alreadyProcessed ? __('shop.payment.already_processed') : __('shop.payment.confirmed'),
+            'data' => [
+                'order_number' => $payment->order->order_number,
                 'payment_status' => $payment->status,
             ],
         ]);
@@ -93,19 +93,19 @@ class PaymentController extends Controller
         // Only a sandbox payment of one of the customer's own orders
         $payment = Payment::where('merchant_reference', $reference)
             ->where('is_sandbox', true)
-            ->whereHas('order', fn($query) => $query->where('user_id', $request->user()->id))
+            ->whereHas('order', fn ($query) => $query->where('user_id', $request->user()->id))
             ->firstOrFail();
 
         if ($payment->status === 'paid') {
-            return response()->json(['message' => 'Payment was already processed']);
+            return response()->json(['message' => __('shop.payment.already_processed')]);
         }
 
         $confirmations->confirm(
             $payment->merchant_reference,
-            'SBX-' . Str::upper(Str::random(12)),
+            'SBX-'.Str::upper(Str::random(12)),
             (float) $payment->amount,
         );
 
-        return response()->json(['message' => 'Sandbox payment completed']);
+        return response()->json(['message' => __('shop.payment.sandbox_completed')]);
     }
 }

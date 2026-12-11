@@ -3,13 +3,13 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\AddCartItemRequest;
+use App\Http\Requests\MergeCartRequest;
+use App\Http\Requests\UpdateCartItemRequest;
+use App\Models\Product;
 use App\Services\CartService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use App\Http\Requests\AddCartItemRequest;
-use App\Models\Product;
-use App\Http\Requests\UpdateCartItemRequest;
-use App\Http\Requests\MergeCartRequest;
 
 class CartController extends Controller
 {
@@ -21,6 +21,7 @@ class CartController extends Controller
 
         return response()->json(['data' => $carts->summarize($cart)]);
     }
+
     // POST /api/v1/cart/items  (needs a login)
     public function store(AddCartItemRequest $request, CartService $carts): JsonResponse
     {
@@ -38,8 +39,8 @@ class CartController extends Controller
 
         // Return the whole cart again, so the app can redraw it with the new totals
         return response()->json([
-            'message' => $created ? 'Product added to cart' : 'Cart quantity updated',
-            'data'    => $carts->summarize($request->user()->cart()->first()),
+            'message' => $created ? __('shop.cart.added') : __('shop.cart.quantity_updated'),
+            'data' => $carts->summarize($request->user()->cart()->first()),
         ], $created ? 201 : 200);
     }
 
@@ -49,11 +50,11 @@ class CartController extends Controller
         $result = $carts->mergeItems($request->user(), $request->validated('items'));
 
         return response()->json([
-            'message'  => 'Cart merged',
-            'merged'   => $result['merged'],
+            'message' => __('shop.cart.merged'),
+            'merged' => $result['merged'],
             'adjusted' => $result['adjusted'],
-            'skipped'  => $result['skipped'],
-            'data'     => $carts->summarize($request->user()->cart()->first()),
+            'skipped' => $result['skipped'],
+            'data' => $carts->summarize($request->user()->cart()->first()),
         ]);
     }
 
@@ -63,8 +64,8 @@ class CartController extends Controller
         $carts->updateItem($request->user(), $item, (int) $request->validated('quantity'));
 
         return response()->json([
-            'message' => 'Cart quantity updated',
-            'data'    => $carts->summarize($request->user()->cart()->first()),
+            'message' => __('shop.cart.quantity_updated'),
+            'data' => $carts->summarize($request->user()->cart()->first()),
         ]);
     }
 
@@ -74,8 +75,8 @@ class CartController extends Controller
         $carts->removeItem($request->user(), $item);
 
         return response()->json([
-            'message' => 'Product removed from cart',
-            'data'    => $carts->summarize($request->user()->cart()->first()),
+            'message' => __('shop.cart.removed'),
+            'data' => $carts->summarize($request->user()->cart()->first()),
         ]);
     }
 
@@ -85,9 +86,8 @@ class CartController extends Controller
         $carts->clear($request->user());
 
         return response()->json([
-            'message' => 'Cart emptied',
-            'data'    => $carts->summarize($request->user()->cart()->first()),
+            'message' => __('shop.cart.emptied'),
+            'data' => $carts->summarize($request->user()->cart()->first()),
         ]);
     }
-
 }

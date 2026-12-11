@@ -72,7 +72,7 @@ class DeliveryController extends Controller
 
         if (! $quote) {
             return response()->json([
-                'message' => 'We do not deliver to this province yet.',
+                'message' => __('shop.checkout.no_delivery'),
             ], 422);
         }
 

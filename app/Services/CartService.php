@@ -272,7 +272,7 @@ class CartService
         if (! $product->has_variants) {
             if ($variantId !== null) {
                 throw ValidationException::withMessages([
-                    'variant_id' => 'This product has no options to choose.',
+                    'variant_id' => __('shop.cart.no_options'),
                 ]);
             }
 
@@ -281,7 +281,7 @@ class CartService
 
         if ($variantId === null) {
             throw ValidationException::withMessages([
-                'variant_id' => 'Please choose your options.',
+                'variant_id' => __('shop.cart.choose_options'),
             ]);
         }
 
@@ -290,7 +290,7 @@ class CartService
 
         if (! $variant) {
             throw ValidationException::withMessages([
-                'variant_id' => 'This option does not exist for this product.',
+                'variant_id' => __('shop.cart.option_missing'),
             ]);
         }
 
@@ -318,19 +318,19 @@ class CartService
     ): void {
         if ($product->status !== 'active') {
             throw ValidationException::withMessages([
-                'product_id' => 'This product is not available.',
+                'product_id' => __('shop.cart.unavailable'),
             ]);
         }
 
         if ($product->has_variants && ! $variant) {
             throw ValidationException::withMessages([
-                'variant_id' => 'Please choose your options.',
+                'variant_id' => __('shop.cart.choose_options'),
             ]);
         }
 
         if ($variant && ! $variant->is_active) {
             throw ValidationException::withMessages([
-                'variant_id' => 'This option is not available.',
+                'variant_id' => __('shop.cart.option_unavailable'),
             ]);
         }
 
@@ -339,21 +339,21 @@ class CartService
 
         if ($stock <= 0) {
             throw ValidationException::withMessages([
-                'product_id' => 'This product is out of stock.',
+                'product_id' => __('shop.cart.out_of_stock'),
             ]);
         }
 
         if ($newTotal > $stock) {
             $message = $adding && $currentQuantity > 0
-                ? "Only {$stock} in stock. You already have {$currentQuantity} in your cart."
-                : "Only {$stock} in stock.";
+                ? __('shop.cart.only_in_stock_have', ['stock' => $stock, 'current' => $currentQuantity])
+                : __('shop.cart.only_in_stock', ['stock' => $stock]);
 
             throw ValidationException::withMessages(['quantity' => $message]);
         }
 
         if ($newTotal > self::MAX_PER_ITEM) {
             throw ValidationException::withMessages([
-                'quantity' => 'You can order at most '.self::MAX_PER_ITEM.' of one product.',
+                'quantity' => __('shop.cart.max_per_item', ['max' => self::MAX_PER_ITEM]),
             ]);
         }
     }

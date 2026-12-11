@@ -34,7 +34,7 @@ class AuthController extends Controller
         $token = $user->createToken('auth-token')->plainTextToken;
 
         return response()->json([
-            'message' => 'Registration successful',
+            'message' => __('shop.auth.registered'),
             'user' => $user,
             'token' => $token,
         ], 201);
@@ -48,18 +48,18 @@ class AuthController extends Controller
         // Same message for "wrong email" and "wrong password",
         // so attackers cannot find out which emails exist
         if (! $user || ! Hash::check($request->password, $user->password)) {
-            return response()->json(['message' => 'Invalid email or password'], 401);
+            return response()->json(['message' => __('shop.auth.invalid')], 401);
         }
 
         // Disabled accounts cannot log in
         if (! $user->is_active) {
-            return response()->json(['message' => 'This account has been disabled'], 403);
+            return response()->json(['message' => __('shop.auth.disabled')], 403);
         }
 
         $token = $user->createToken('auth-token')->plainTextToken;
 
         return response()->json([
-            'message' => 'Login successful',
+            'message' => __('shop.auth.logged_in'),
             'user' => $user,
             'token' => $token,
         ]);
@@ -88,7 +88,7 @@ class AuthController extends Controller
         $user->fill($request->validated())->save();
 
         return response()->json([
-            'message' => 'Profile updated successfully',
+            'message' => __('shop.auth.profile_updated'),
             'user' => $user,
         ]);
     }
@@ -99,6 +99,6 @@ class AuthController extends Controller
         // Delete only the token used for this request
         $request->user()->currentAccessToken()->delete();
 
-        return response()->json(['message' => 'Logged out successfully']);
+        return response()->json(['message' => __('shop.auth.logged_out')]);
     }
 }

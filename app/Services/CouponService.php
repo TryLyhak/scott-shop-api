@@ -30,22 +30,22 @@ class CouponService
         $coupon = $query->first();
 
         if (! $coupon || ! $coupon->is_active) {
-            $this->fail('This coupon code is not valid.');
+            $this->fail(__('shop.coupon.invalid'));
         }
 
         if ($coupon->starts_at && $coupon->starts_at->isFuture()) {
-            $this->fail('This coupon is not active yet.');
+            $this->fail(__('shop.coupon.not_started'));
         }
 
         if ($coupon->expires_at && $coupon->expires_at->isPast()) {
-            $this->fail('This coupon has expired.');
+            $this->fail(__('shop.coupon.expired'));
         }
 
         if ($coupon->min_subtotal !== null) {
             $minCents = (int) round((float) $coupon->min_subtotal * 100);
 
             if ($subtotalCents < $minCents) {
-                $this->fail('Spend at least $' . number_format($minCents / 100, 2) . ' to use this coupon.');
+                $this->fail(__('shop.coupon.min_spend', ['amount' => number_format($minCents / 100, 2)]));
             }
         }
 
@@ -53,14 +53,14 @@ class CouponService
         $usages = $coupon->usages()->whereNull('released_at');
 
         if ($coupon->usage_limit !== null && (clone $usages)->count() >= $coupon->usage_limit) {
-            $this->fail('This coupon has been fully used.');
+            $this->fail(__('shop.coupon.used_up'));
         }
 
         if (
             $coupon->per_customer_limit !== null
             && (clone $usages)->where('user_id', $user->id)->count() >= $coupon->per_customer_limit
         ) {
-            $this->fail('You have already used this coupon.');
+            $this->fail(__('shop.coupon.already_used'));
         }
 
         // The discount, in whole cents
@@ -78,7 +78,7 @@ class CouponService
         $discountCents = min($discountCents, $subtotalCents);
 
         if ($discountCents <= 0) {
-            $this->fail('This coupon gives no discount on your cart.');
+            $this->fail(__('shop.coupon.no_discount'));
         }
 
         return ['coupon' => $coupon, 'discount_cents' => $discountCents];
@@ -88,9 +88,9 @@ class CouponService
     public function redeem(Coupon $coupon, User $user, Order $order, int $discountCents): void
     {
         CouponUsage::create([
-            'coupon_id'       => $coupon->id,
-            'user_id'         => $user->id,
-            'order_id'        => $order->id,
+            'coupon_id' => $coupon->id,
+            'user_id' => $user->id,
+            'order_id' => $order->id,
             'discount_amount' => $discountCents / 100,
         ]);
     }

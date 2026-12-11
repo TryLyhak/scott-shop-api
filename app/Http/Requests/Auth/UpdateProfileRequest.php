@@ -35,13 +35,15 @@ class UpdateProfileRequest extends FormRequest
                 Rule::unique('users', 'email')->ignore($userId),
             ],
             'phone' => ['nullable', 'string', 'regex:/^\+?[0-9 \-]{8,20}$/'],
+            // Interface language. Optional: leaving it out keeps the saved one.
+            'language' => ['sometimes', 'in:en,km'],
         ];
     }
 
     public function messages(): array
     {
         return [
-            'phone.regex' => 'Please enter a valid phone number, for example 012 345 678.',
+            'phone.regex' => __('validation.custom.phone.regex'), // English or Khmer, from lang/*/validation.php
         ];
     }
 }

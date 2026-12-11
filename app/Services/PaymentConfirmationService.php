@@ -16,7 +16,7 @@ class PaymentConfirmationService
         $orderId = Payment::where('merchant_reference', $merchantReference)->value('order_id');
 
         if (! $orderId) {
-            abort(404, 'Payment not found.');
+            abort(404, __('shop.payment.not_found'));
         }
 
         return DB::transaction(function () use ($orderId, $merchantReference, $providerReference, $amount) {
@@ -31,27 +31,27 @@ class PaymentConfirmationService
                 }
 
                 throw ValidationException::withMessages([
-                    'payment' => ['This payment was already completed with a different transaction.'],
+                    'payment' => [__('shop.payment.other_transaction')],
                 ]);
             }
 
             if ($payment->status !== 'pending') {
                 throw ValidationException::withMessages([
-                    'payment' => ["A {$payment->status} payment can no longer be completed."],
+                    'payment' => [__('shop.payment.not_pending', ['status' => $payment->status])],
                 ]);
             }
 
             // Money arriving for a cancelled order needs a refund by staff, so we do not mark it as paid
             if (in_array($order->status, ['cancelled', 'returned'], true)) {
                 throw ValidationException::withMessages([
-                    'order' => ['This order was cancelled, so the payment cannot be applied to it.'],
+                    'order' => [__('shop.payment.order_cancelled')],
                 ]);
             }
 
             // The amount must match exactly, compared in whole cents
             if ((int) round($amount * 100) !== (int) round((float) $payment->amount * 100)) {
                 throw ValidationException::withMessages([
-                    'amount' => ['The amount does not match the payment.'],
+                    'amount' => [__('shop.payment.amount_mismatch')],
                 ]);
             }
 
@@ -63,19 +63,19 @@ class PaymentConfirmationService
 
             if ($used) {
                 throw ValidationException::withMessages([
-                    'provider_reference' => ['This transaction number was already used.'],
+                    'provider_reference' => [__('shop.payment.reference_used')],
                 ]);
             }
 
             $payment->update([
-                'status'             => 'paid',
-                'paid_at'            => now(),
+                'status' => 'paid',
+                'paid_at' => now(),
                 'provider_reference' => $providerReference,
             ]);
 
             // The order no longer expires, because it is paid
             $order->update([
-                'payment_status'     => 'paid',
+                'payment_status' => 'paid',
                 'payment_expires_at' => null,
             ]);
 
