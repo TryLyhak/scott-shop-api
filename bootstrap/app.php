@@ -15,6 +15,13 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
+    // Real-time chat: the private channel rules are in routes/channels.php.
+    // The app signs in with a Sanctum BEARER TOKEN (no cookies), so the channel sign-in route
+    // POST /api/v1/broadcasting/auth uses auth:sanctum, like every other API route.
+    ->withBroadcasting(__DIR__.'/../routes/channels.php', [
+        'prefix' => 'api/v1',
+        'middleware' => ['api', 'auth:sanctum', 'active'],
+    ])
     ->withMiddleware(function (Middleware $middleware): void {
         // Our API has no web login page, so never redirect API requests
         $middleware->redirectGuestsTo(

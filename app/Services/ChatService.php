@@ -2,6 +2,9 @@
 
 namespace App\Services;
 
+use App\Events\ChatMessageSent;
+use App\Events\ChatMessagesRead;
+use App\Events\ConversationUpdated;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\User;
@@ -84,11 +87,27 @@ class ChatService
     // The customer opened the chat: every staff message to them is now read. Returns how many changed.
     public function markReadByCustomer(User $customer): int
     {
-        return Message::query()
-            ->whereIn('conversation_id', Conversation::where('customer_id', $customer->id)->select('id'))
-            ->where('sender_role', 'staff')
-            ->whereNull('read_at')
-            ->update(['read_at' => now()]);
+        return DB::transaction(function () use ($customer) {
+            $unread = Message::query()
+                ->whereIn('conversation_id', Conversation::where('customer_id', $customer->id)->select('id'))
+                ->where('sender_role', 'staff')
+                ->whereNull('read_at');
+
+            // Which chats this touches, and their newest unread message (for the live "read" ticks)
+            $lastIds = (clone $unread)
+                ->selectRaw('conversation_id, MAX(id) as last_id')
+                ->groupBy('conversation_id')
+                ->pluck('last_id', 'conversation_id');
+
+            $marked = $unread->update(['read_at' => now()]);
+
+            // LIVE: the staff see their messages turn "read"
+            foreach ($lastIds as $conversationId => $lastId) {
+                ChatMessagesRead::dispatch((int) $conversationId, 'customer', (int) $lastId);
+            }
+
+            return $marked;
+        });
     }
 
     // ---- Both sides ----
@@ -177,10 +196,22 @@ class ChatService
     // Staff opened the chat: every customer message in it is now read. Returns how many changed.
     public function markReadByStaff(Conversation $conversation): int
     {
-        return $conversation->messages()
-            ->where('sender_role', 'customer')
-            ->whereNull('read_at')
-            ->update(['read_at' => now()]);
+        return DB::transaction(function () use ($conversation) {
+            $unread = $conversation->messages()
+                ->where('sender_role', 'customer')
+                ->whereNull('read_at');
+
+            $lastId = (clone $unread)->max('id');
+            $marked = $unread->update(['read_at' => now()]);
+
+            if ($marked > 0) {
+                // LIVE: the customer sees "read"; other staff see the unread count drop to 0
+                ChatMessagesRead::dispatch($conversation->id, 'staff', (int) $lastId);
+                ConversationUpdated::dispatch($conversation);
+            }
+
+            return $marked;
+        });
     }
 
     // Gives the chat to a staff member (null = nobody). Audited.
@@ -213,6 +244,8 @@ class ChatService
                 ['from' => $from, 'to' => $staffId],
             );
 
+            ConversationUpdated::dispatch($conversation); // LIVE: the support list shows the new owner
+
             return $conversation;
         });
     }
@@ -234,6 +267,8 @@ class ChatService
             ]);
 
             $this->audit->record($staff, 'chat.closed', "Closed the chat with {$conversation->customer->email}.", $conversation);
+
+            ConversationUpdated::dispatch($conversation); // LIVE: the customer and the support list see it
 
             return $conversation;
         });
@@ -268,6 +303,8 @@ class ChatService
 
             $this->audit->record($staff, 'chat.reopened', "Reopened the chat with {$conversation->customer->email}.", $conversation);
 
+            ConversationUpdated::dispatch($conversation); // LIVE: the customer and the support list see it
+
             return $conversation;
         });
     }
@@ -286,7 +323,14 @@ class ChatService
         $conversation->last_message_at = $message->created_at;
         $conversation->save();
 
-        return $message->setRelation('sender', $sender);
+        $message->setRelation('sender', $sender);
+
+        // LIVE: the message appears in the chat, and the chat moves up in the support list.
+        // Both are sent only after the transaction commits.
+        ChatMessageSent::dispatch($message);
+        ConversationUpdated::dispatch($conversation);
+
+        return $message;
     }
 
     // The assigned staff member if they can still see chats, otherwise everyone who can
