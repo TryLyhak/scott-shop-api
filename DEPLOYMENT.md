@@ -21,7 +21,8 @@ The most important ones:
 | `REVERB_ALLOWED_ORIGINS` | `localhost,127.0.0.1` | `your-domain.com,www.your-domain.com` | Host names only (no `https://`, no port) |
 | `REVERB_HOST` / `PORT` / `SCHEME` | `localhost` / `8080` / `http` | `api.your-domain.com` / `443` / `https` | Laravel reaches Reverb through Nginx |
 | `DB_USERNAME` / `DB_PASSWORD` | `root` / empty | a separate MySQL user, strong password | Never use root for the app |
-| `MAIL_MAILER` | `log` | `smtp` (+ host, port, user, password) | Real emails (password reset) |
+| `MAIL_MAILER` | `log` | `smtp` (+ host, port, user, password) | Real emails (password reset). See "Email" below |
+| `FRONTEND_URL` | `http://localhost:4200` | `https://your-domain.com` | The reset link in emails opens this site |
 | `PAYMENT_MODE` | `sandbox` | `sandbox` until real merchant credentials exist | No real money moves in sandbox |
 | `PAYMENT_SANDBOX_SECRET` | any random text | a new long random text | Signs payment confirmations |
 | `SANCTUM_EXPIRATION` | empty | optional, e.g. `43200` (30 days) | Old login tokens stop working |
@@ -45,6 +46,42 @@ The rate limits (login 5/min, coupon guessing, checkout...) keep their counters 
   request would start from zero and the limits would never stop anyone.
 - `php artisan cache:clear` resets every counter (useful if you lock yourself out while testing).
 - Expired counters are removed every night by `cache:prune-expired` (section 3).
+
+### Email (password reset)
+The only email today is "reset your password". It is written in the customer's saved
+language (English or Khmer) and its link opens `FRONTEND_URL/reset-password`.
+
+**Development:** `MAIL_MAILER=log`. Nothing is sent: the whole email, with the link, is
+written to `storage/logs/laravel.log`. Search for `reset-password?token=` and paste
+the link into the browser.
+
+**Production:** send through an SMTP provider (for example Brevo, Mailgun, Amazon SES,
+or your domain's mail host). In `.env`:
+
+```env
+MAIL_MAILER=smtp
+MAIL_SCHEME=null                  # 587 + STARTTLS (most providers); use smtps with port 465
+MAIL_HOST=smtp.your-provider.com
+MAIL_PORT=587
+MAIL_USERNAME=your-smtp-user
+MAIL_PASSWORD=your-smtp-password   # a secret: only in .env on the server
+MAIL_FROM_ADDRESS="no-reply@your-domain.com"
+MAIL_FROM_NAME="Scott Shop"
+FRONTEND_URL=https://your-domain.com
+```
+
+- Use a sender address on **your own domain**, and add the provider's **SPF** and **DKIM**
+  DNS records (the provider shows them). Without them, Gmail puts the emails in spam.
+- After changing `.env`: `php artisan config:cache`.
+- Test it: use "Forgot password?" on the shop with your own customer account, and check
+  that the email arrives (and is not in spam).
+- Emails are sent during the request (nothing is queued). If the provider is slow, the
+  "forgot password" answer is slow too; a queue worker (section 5) can be added later.
+
+Security rules already in the code: the answer is the same whether or not an account exists;
+links expire after 60 minutes and work once; 5 requests a minute per IP and 5 an hour per
+email; staff and disabled accounts never get a link (an admin resets staff passwords in
+Admin > Staff); after a reset every device is logged out.
 
 ### Times
 The database and the app stay in **UTC** (`config/app.php`). The Angular shop shows times

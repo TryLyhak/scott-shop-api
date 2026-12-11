@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Notifications\ResetPasswordLink;
+use Illuminate\Contracts\Translation\HasLocalePreference;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -11,7 +13,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
-class User extends Authenticatable
+class User extends Authenticatable implements HasLocalePreference
 {
     use HasApiTokens, HasFactory, Notifiable;
 
@@ -84,6 +86,25 @@ class User extends Authenticatable
     public function scopeStaff(Builder $query): Builder
     {
         return $query->whereHas('roles', fn ($roles) => $roles->where('name', '!=', 'customer'));
+    }
+
+    // Is this a staff account? (any role other than "customer", like scopeStaff above)
+    public function isStaff(): bool
+    {
+        return $this->roles()->where('name', '!=', 'customer')->exists();
+    }
+
+    // The language for emails sent to this user (Laravel reads it through HasLocalePreference)
+    public function preferredLocale(): string
+    {
+        return in_array($this->language, ['en', 'km'], true) ? $this->language : 'en';
+    }
+
+    // Laravel's password broker calls this with a fresh reset token:
+    // send OUR email, whose link opens the Angular reset page
+    public function sendPasswordResetNotification($token): void
+    {
+        $this->notify(new ResetPasswordLink($token));
     }
 
     // Does this user have a role with this name? e.g. $user->hasRole('super_admin')

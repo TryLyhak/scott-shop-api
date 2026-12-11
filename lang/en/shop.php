@@ -111,4 +111,23 @@ return [
         'customers_only' => 'The chat is for customer accounts. Staff answer chats in the admin area.',
         'sent' => 'Message sent.',
     ],
+    // Forgot, reset and change password
+    'password' => [
+        // The same answer whether or not the email has an account
+        'link_sent' => 'If an account exists for this email, we have sent a link to reset the password. Check your inbox and spam folder.',
+        'reset_done' => 'Your password has been changed. Please sign in with your new password.',
+        'invalid_token' => 'This reset link is not valid or has expired. Please ask for a new one.',
+        'changed' => 'Your password has been changed. Other devices have been signed out.',
+        'current_wrong' => 'The current password is not correct.',
+        'same_as_current' => 'The new password must be different from the current one.',
+        'mail' => [
+            'subject' => 'Reset your Scott Shop password',
+            'greeting' => 'Hello :name,',
+            'intro' => 'We received a request to reset the password of your Scott Shop account.',
+            'action' => 'Choose a new password',
+            'expire' => 'This link works once and expires in :minutes minutes.',
+            'ignore' => 'If you did not ask for this, you can ignore this email: your password stays the same.',
+            'salutation' => 'Scott Shop',
+        ],
+    ],
 ];

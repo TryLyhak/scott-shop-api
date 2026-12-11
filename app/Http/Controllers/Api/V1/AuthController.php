@@ -3,16 +3,19 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Auth\ChangePasswordRequest;
+use App\Http\Requests\Auth\ForgotPasswordRequest;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Requests\Auth\RegisterRequest;
+use App\Http\Requests\Auth\ResetPasswordRequest;
 use App\Http\Requests\Auth\UpdateProfileRequest;
 use App\Http\Resources\UserResource;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\PasswordService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
-use Laravel\Sanctum\PersonalAccessToken;
 
 class AuthController extends Controller
 {
@@ -84,7 +87,7 @@ class AuthController extends Controller
     }
 
     // PATCH /api/v1/auth/me (needs a valid token)
-    public function updateProfile(UpdateProfileRequest $request): JsonResponse
+    public function updateProfile(UpdateProfileRequest $request, PasswordService $passwords): JsonResponse
     {
         $user = $request->user();
         // current_password is only checked, never saved
@@ -92,16 +95,38 @@ class AuthController extends Controller
 
         // A new email: log out every OTHER device (this one keeps working)
         if ($user->wasChanged('email')) {
-            $current = $user->currentAccessToken();
-            $user->tokens()
-                ->when($current instanceof PersonalAccessToken, fn ($tokens) => $tokens->whereKeyNot($current->getKey()))
-                ->delete();
+            $passwords->logoutOtherDevices($user);
         }
 
         return response()->json([
             'message' => __('shop.auth.profile_updated'),
             'user' => new UserResource($user),
         ]);
+    }
+
+    // POST /api/v1/auth/forgot-password
+    // Always the same answer, whether or not the email has an account (no user enumeration)
+    public function forgotPassword(ForgotPasswordRequest $request, PasswordService $passwords): JsonResponse
+    {
+        $passwords->sendResetLink($request->validated('email'));
+
+        return response()->json(['message' => __('shop.password.link_sent')]);
+    }
+
+    // POST /api/v1/auth/reset-password  (token + email from the emailed link, new password)
+    public function resetPassword(ResetPasswordRequest $request, PasswordService $passwords): JsonResponse
+    {
+        $passwords->reset($request->validated());
+
+        return response()->json(['message' => __('shop.password.reset_done')]);
+    }
+
+    // PATCH /api/v1/auth/password  (needs a valid token and the current password)
+    public function changePassword(ChangePasswordRequest $request, PasswordService $passwords): JsonResponse
+    {
+        $passwords->change($request->user(), $request->validated('password'));
+
+        return response()->json(['message' => __('shop.password.changed')]);
     }
 
     // POST /api/v1/auth/logout  (needs a valid token)

@@ -59,10 +59,15 @@ Route::prefix('v1')->group(function () {
     // Rate limits are defined by name in AppServiceProvider (login: 5 per minute per IP)
     Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:login');
 
+    // Forgot / reset password (customers only; staff passwords are reset by an admin)
+    Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:password-forgot');
+    Route::post('/auth/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:password-reset');
+
     // Routes that need a logged-in user (a valid Sanctum token)
     Route::middleware('auth:sanctum', 'active')->group(function () {
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::patch('/auth/me', [AuthController::class, 'updateProfile']);
+        Route::patch('/auth/password', [AuthController::class, 'changePassword'])->middleware('throttle:password-change');
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::get('/cart', [CartController::class, 'show']);
         Route::post('/cart/items', [CartController::class, 'store']);

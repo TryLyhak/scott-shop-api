@@ -6,6 +6,7 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\Rules\Password;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -23,6 +24,10 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureRateLimits();
+
+        // ONE password rule for register, reset and change password:
+        // at least 8 characters, with at least one letter and one number. Use: Password::defaults()
+        Password::defaults(fn () => Password::min(8)->letters()->numbers());
     }
 
     /**
@@ -45,6 +50,18 @@ class AppServiceProvider extends ServiceProvider
         // Slows down password guessing and mass account creation
         RateLimiter::for('login', $perIp(5));
         RateLimiter::for('register', $perIp(5));
+
+        // Forgot password: per IP, AND per email address, so nobody can flood one inbox
+        // even from many IP addresses. Laravel's broker also refuses a new link for the same
+        // account within 60 seconds (auth.passwords.users.throttle).
+        RateLimiter::for('password-forgot', fn (Request $request) => [
+            Limit::perMinute(5)->by('ip:'.$request->ip()),
+            Limit::perHour(5)->by('email:'.mb_strtolower(trim((string) $request->input('email')))),
+        ]);
+        // Trying reset tokens: a token is 64 random characters, this only stops noise
+        RateLimiter::for('password-reset', $perIp(10));
+        // Change password while signed in: it checks the current password, so limit guessing
+        RateLimiter::for('password-change', $perUser(5));
 
         // The payment provider's confirmation (signature checked). One provider = few IPs.
         RateLimiter::for('payment-callback', $perIp(60));
