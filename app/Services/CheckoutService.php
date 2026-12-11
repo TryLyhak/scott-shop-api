@@ -8,6 +8,9 @@ use App\Models\Payment;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
+use App\Notifications\LowStockAlert;
+use App\Notifications\NewOrderForStaff;
+use App\Notifications\OrderPlaced;
 use App\Payments\PaymentManager;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -22,6 +25,7 @@ class CheckoutService
         private CouponService $coupons,
         private FlashSaleService $flashSales,
         private LoyaltyService $loyalty,
+        private NotificationService $notifications,
     ) {}
 
     // Returns [order, created]. "created" is false when this exact checkout was already processed.
@@ -215,6 +219,7 @@ class CheckoutService
             ]);
 
             // 9. Copy each product into the order and deduct its stock
+            $lowStockAlerts = [];
             foreach ($lines as [$product, $variant, $quantity, $unitCents, $lineCents, $flashSale]) {
                 $order->items()->create([
                     'product_id' => $product->id,
@@ -231,10 +236,23 @@ class CheckoutService
                 ]);
 
                 // VARIANT: the stock of a variant line comes from the variant
+                $stockBefore = $variant ? $variant->stock_quantity : $product->stock_quantity;
+
                 if ($variant) {
                     $variant->decrement('stock_quantity', $quantity);
                 } else {
                     $product->decrement('stock_quantity', $quantity);
+                }
+
+                // LOW STOCK: warn staff only when THIS order pushes the stock over the line
+                // (it was above the threshold, now it is at or below it). An item that was
+                // already low does not send the same alert again on every order.
+                $stockAfter = $stockBefore - $quantity;
+                $threshold = $product->low_stock_threshold;
+
+                if ($stockBefore > $threshold && $stockAfter <= $threshold) {
+                    $label = $variant ? $this->variantLabel($variant) : null;
+                    $lowStockAlerts[] = new LowStockAlert($product, $label, $stockAfter);
                 }
             }
             // 9b. Record the coupon use (the coupon row is locked, so the limits stay true)
@@ -266,6 +284,15 @@ class CheckoutService
 
             // 12. The cart has become an order, so empty it
             $cart->items()->delete();
+
+            // 13. Notifications: in-app rows, saved in this same transaction
+            // (if anything above fails, they are rolled back with the order)
+            $user->notify(new OrderPlaced($order));
+            $this->notifications->toStaffWith('orders.view', new NewOrderForStaff($order));
+
+            foreach ($lowStockAlerts as $alert) {
+                $this->notifications->toStaffWith('inventory.update', $alert);
+            }
 
             return [$order->load(['items', 'payments']), true];
         });

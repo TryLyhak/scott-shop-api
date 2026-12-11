@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\Order;
 use App\Models\Payment;
+use App\Notifications\PaymentConfirmed;
+use App\Notifications\PaymentReceivedForStaff;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -78,6 +80,11 @@ class PaymentConfirmationService
                 'payment_status' => 'paid',
                 'payment_expires_at' => null,
             ]);
+
+            // Notifications. This line is only reached the FIRST time a payment is confirmed:
+            // a repeated confirmation returned early above, so it never notifies twice.
+            $order->user->notify(new PaymentConfirmed($order, $payment->method));
+            app(NotificationService::class)->toStaffWith('payments.view', new PaymentReceivedForStaff($order, $payment->method));
 
             return [$payment, false];
         });

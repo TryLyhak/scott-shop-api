@@ -25,6 +25,7 @@ use App\Http\Controllers\Api\V1\CheckoutController;
 use App\Http\Controllers\Api\V1\DeliveryController;
 use App\Http\Controllers\Api\V1\FlashSaleController;
 use App\Http\Controllers\Api\V1\LoyaltyController;
+use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\OrderController;
 use App\Http\Controllers\Api\V1\PaymentController;
 use App\Http\Controllers\Api\V1\ProductController;
@@ -101,6 +102,10 @@ Route::prefix('v1')->group(function () {
         // Loyalty points: the customer's own balance and history
         Route::get('/loyalty', [LoyaltyController::class, 'show']);
         Route::get('/loyalty/transactions', [LoyaltyController::class, 'transactions']);
+        // In-app notifications (customers AND staff): each user only reads their own
+        Route::get('/notifications', [NotificationController::class, 'index']);
+        Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
+        Route::post('/notifications/{id}/read', [NotificationController::class, 'markRead'])->whereUuid('id');
     });
 
     // Public catalog routes

@@ -6,6 +6,7 @@ use App\Models\LoyaltyAccount;
 use App\Models\LoyaltyTransaction;
 use App\Models\Order;
 use App\Models\User;
+use App\Notifications\LoyaltyPointsChanged;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -246,7 +247,7 @@ class LoyaltyService
         $account->balance += $points;
         $account->save();
 
-        return LoyaltyTransaction::create([
+        $transaction = LoyaltyTransaction::create([
             'account_id' => $account->id,
             'type' => $type,
             'points' => $points,
@@ -256,6 +257,14 @@ class LoyaltyService
             'created_by' => $createdBy,
             'expires_at' => $expiresAt,
         ]);
+
+        // NOTIFY the customer about earned, given back, taken back or adjusted points.
+        // "redeemed" is skipped: the customer chose it at checkout and got the order confirmation.
+        if ($type !== 'redeemed') {
+            User::find($account->user_id)?->notify(new LoyaltyPointsChanged($transaction, $order));
+        }
+
+        return $transaction;
     }
 
     private function hasRow(Order $order, string $type): bool

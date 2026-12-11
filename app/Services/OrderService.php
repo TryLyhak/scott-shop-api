@@ -6,6 +6,8 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
+use App\Notifications\OrderStatusChanged;
+use App\Notifications\PaymentConfirmed;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -80,6 +82,9 @@ class OrderService
 
                 $this->cancelLocked($order, $note ?: 'Cancelled by staff', $staff->id);
 
+                // NOTIFY the customer that the store cancelled their order
+                $order->user->notify(new OrderStatusChanged($order, 'cancelled'));
+
                 return $this->withDetails($order);
             }
 
@@ -92,6 +97,9 @@ class OrderService
                 'note' => $note,
                 'changed_by' => $staff->id,
             ]);
+
+            // NOTIFY the customer: "Your order is now shipped" (also covers the shipping updates)
+            $order->user->notify(new OrderStatusChanged($order, $newStatus));
 
             // LOYALTY: a delivered order earns points (only once).
             // A returned order gives back the points it used and takes back the points it earned.
@@ -169,6 +177,9 @@ class OrderService
 
             $order->update(['payment_status' => 'paid']);
 
+            // NOTIFY the customer that the cash was received (staff did this themselves, so no staff alert)
+            $order->user->notify(new PaymentConfirmed($order, 'cod'));
+
             return $this->withDetails($order);
         });
     }
@@ -192,6 +203,9 @@ class OrderService
             }
 
             $this->cancelLocked($order, 'Payment window expired', null);
+
+            // NOTIFY the customer: cancelled, because the payment did not arrive in time
+            $order->user->notify(new OrderStatusChanged($order, 'cancelled', 'expired'));
 
             return true;
         });
