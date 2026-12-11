@@ -272,6 +272,7 @@ Route::prefix('v1')->group(function () {
         });
 
         // Support chat. chat.view = read the chats; chat.reply = answer, assign, close and reopen.
+        Route::get('/chat/agents', [AdminChatController::class, 'agents'])->middleware('permission:chat.view');
         Route::prefix('chat/conversations')->group(function () {
             Route::middleware('permission:chat.view')->group(function () {
                 Route::get('/', [AdminChatController::class, 'index']);

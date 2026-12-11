@@ -29,7 +29,15 @@ class ChatController extends Controller
             $request->integer('per_page', 20),
         );
 
-        return AdminConversationResource::collection($page);
+        // unread_total: every unread customer message in open chats (the admin menu badge)
+        return AdminConversationResource::collection($page)
+            ->additional(['meta' => ['unread_total' => $this->chat->unreadTotalForStaff()]]);
+    }
+
+    // GET /api/v1/admin/chat/agents: who a chat can be given to (active staff with chat.reply)
+    public function agents(): JsonResponse
+    {
+        return response()->json(['data' => $this->chat->agents()]);
     }
 
     // GET /api/v1/admin/chat/conversations/{conversation}

@@ -10,6 +10,7 @@ use App\Models\Message;
 use App\Models\User;
 use App\Notifications\NewChatMessageForStaff;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -139,6 +140,26 @@ class ChatService
     }
 
     // ---- Staff side ----
+
+    // Staff who may be given a chat (active, with chat.reply), for the assign dropdown
+    public function agents(): Collection
+    {
+        return User::staff()
+            ->where('is_active', true)
+            ->whereHas('roles.permissions', fn ($query) => $query->where('name', 'chat.reply'))
+            ->orderBy('name')
+            ->get(['id', 'name']);
+    }
+
+    // All customer messages staff have not read yet, in open chats (the admin menu badge)
+    public function unreadTotalForStaff(): int
+    {
+        return Message::query()
+            ->where('sender_role', 'customer')
+            ->whereNull('read_at')
+            ->whereIn('conversation_id', Conversation::where('status', 'open')->select('id'))
+            ->count();
+    }
 
     // The support list, newest message first.
     // filters: status (open/closed), assigned (me/unassigned/all), search (customer name or email)

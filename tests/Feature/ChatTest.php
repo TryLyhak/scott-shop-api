@@ -348,6 +348,44 @@ class ChatTest extends TestCase
         $this->getJson(self::ADMIN.'?status=deleted')->assertUnprocessable();
     }
 
+    public function test_the_list_gives_the_unread_total_of_open_chats_for_the_menu_badge(): void
+    {
+        $support = $this->makeStaff('customer_support');
+        $this->customerSays($dara = $this->makeCustomer(), 'One');
+        $this->customerSays($dara, 'Two');
+        $closedId = $this->customerSays($this->makeCustomer(), 'Three')['conversation']['id'];
+
+        Sanctum::actingAs($support);
+        $this->getJson(self::ADMIN)->assertOk()->assertJsonPath('meta.unread_total', 3);
+
+        // A closed chat no longer counts
+        $this->postJson(self::ADMIN."/{$closedId}/close")->assertOk();
+        $this->getJson(self::ADMIN)->assertJsonPath('meta.unread_total', 2);
+    }
+
+    public function test_the_agent_list_has_only_active_staff_who_can_answer(): void
+    {
+        $support = $this->makeStaff('customer_support');
+        $manager = $this->makeStaff('store_manager');
+        $viewer = $this->makeChatViewer();                  // chat.view only
+        $productManager = $this->makeStaff('product_manager');
+        $disabled = $this->makeStaff('customer_support');
+        $disabled->update(['is_active' => false]);
+        $customer = $this->makeCustomer();
+
+        Sanctum::actingAs($viewer);
+        $ids = collect($this->getJson('/api/v1/admin/chat/agents')->assertOk()->json('data'))->pluck('id')->all();
+
+        $this->assertEqualsCanonicalizing([$support->id, $manager->id], $ids);
+        $this->assertNotContains($viewer->id, $ids);
+        $this->assertNotContains($productManager->id, $ids);
+        $this->assertNotContains($disabled->id, $ids);
+        $this->assertNotContains($customer->id, $ids);
+
+        Sanctum::actingAs($productManager);
+        $this->getJson('/api/v1/admin/chat/agents')->assertForbidden();
+    }
+
     // ---- Notifications for staff (Part A) ----
 
     public function test_only_the_first_unread_customer_message_notifies_staff_who_can_see_chats(): void
