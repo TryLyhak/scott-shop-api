@@ -57,6 +57,14 @@ class PaymentVerificationService
             return $payment->fresh();
         }
 
+        // The money must arrive in our currency: a different or missing one is not accepted automatically
+        $expectedCurrency = strtoupper($payment->currency ?? 'USD');
+        if (strtoupper((string) $result->currency) !== $expectedCurrency) {
+            $this->flag($payment, 'Paid at the provider in "'.($result->currency ?: 'no currency').'" instead of '.$expectedCurrency.'. Not accepted: check it and refund the customer.');
+
+            return $payment->fresh();
+        }
+
         if ($result->amountCents === null) {
             $this->flag($payment, 'Paid at the provider, but without an amount. Not accepted: check it by hand.');
 

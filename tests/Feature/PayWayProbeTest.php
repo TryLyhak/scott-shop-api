@@ -107,6 +107,34 @@ class PayWayProbeTest extends TestCase
         });
     }
 
+    public function test_the_probe_can_try_the_khqr_option_and_hides_the_qr_picture(): void
+    {
+        Http::fake([
+            '*/purchase' => Http::response([
+                'qrString' => '000201010212',
+                'qrImage' => 'data:image/png;base64,'.str_repeat('A', 500),
+                'status' => ['code' => '00', 'message' => 'Success!'],
+            ]),
+            '*' => Http::response(['status' => ['code' => '00', 'message' => 'Success!']]),
+        ]);
+
+        $this->assertSame(0, Artisan::call('payway:probe', ['--option' => 'abapay_khqr']));
+        $output = Artisan::output();
+
+        $this->assertStringContainsString('[image removed', $output);
+        $this->assertStringNotContainsString('AAAAAAAAAA', $output);
+        Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/purchase')
+            && collect($request->data())->firstWhere('name', 'payment_option')['contents'] === 'abapay_khqr');
+    }
+
+    public function test_the_probe_refuses_options_the_shop_does_not_use(): void
+    {
+        Http::fake();
+
+        $this->assertSame(1, Artisan::call('payway:probe', ['--option' => 'cards']));
+        Http::assertNothingSent();
+    }
+
     public function test_the_probe_says_clearly_when_the_ip_is_not_whitelisted(): void
     {
         Http::fake(['*' => Http::response(['status' => ['code' => '6', 'message' => 'wrong domain']], 403)]);

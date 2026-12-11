@@ -21,6 +21,7 @@ final readonly class ProviderStatus
         public ?int $amountCents = null,        // the amount the provider says was paid, in cents
         public ?string $providerReference = null,
         public ?string $providerStatus = null,  // the provider's own word, e.g. APPROVED, for the admin
+        public ?string $currency = null,        // the currency the provider says was paid, e.g. USD
     ) {}
 
     public function isPaid(): bool

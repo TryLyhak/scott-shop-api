@@ -24,7 +24,7 @@ The most important ones:
 | `MAIL_MAILER` | `log` | `smtp` (+ host, port, user, password) | Real emails (password reset). See "Email" below |
 | `FRONTEND_URL` | `http://localhost:4200` | `https://your-domain.com` | The reset link in emails opens this site |
 | `PAYMENT_MODE` | `simulated` (or `sandbox` with PayWay test keys) | `production` with the live PayWay keys (or `sandbox` while testing) | `simulated` is refused when `APP_ENV=production`: online methods then disappear, cash on delivery still works |
-| `PAYWAY_MERCHANT_ID` / `PAYWAY_API_KEY` | the sandbox keys from PayWay's email | the production keys from ABA | Without them ABA is not offered. The server's IP/domain must be whitelisted by PayWay |
+| `PAYWAY_MERCHANT_ID` / `PAYWAY_API_KEY` | the sandbox keys from PayWay's email | the production keys from ABA | Without them ABA and KHQR are not offered (both use these keys). The server's IP/domain must be whitelisted by PayWay |
 | `PAYWAY_CALLBACK_URL` | empty | `https://api.your-domain.com/api/v1/payments/payway/callback` | PayWay calls it after a payment; the order is paid only after Check transaction agrees |
 | `PAYMENT_SANDBOX_SECRET` | any random text | a new long random text | Signs the simulated bank's confirmations |
 | `SANCTUM_EXPIRATION` | empty | optional, e.g. `43200` (30 days) | Old login tokens stop working |

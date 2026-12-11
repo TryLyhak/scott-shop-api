@@ -29,8 +29,11 @@ class PaymentManager
         $gateway = match ($this->mode()) {
             // The pretend bank: never on a production server, whatever .env says
             'simulated' => app()->isProduction() ? null : new SimulatedGateway,
-            // ABA through PayWay. KHQR comes next; ACLEDA has no driver yet, so it stays unavailable.
-            'sandbox', 'production' => $method === 'aba' ? PayWayGateway::fromConfig($this->mode() === 'sandbox') : null,
+            // ABA and KHQR through PayWay (same keys, a different payment_option).
+            // ACLEDA has no driver yet, so it stays unavailable.
+            'sandbox', 'production' => PayWayGateway::optionFor($method) !== null
+                ? PayWayGateway::fromConfig($this->mode() === 'sandbox', $method)
+                : null,
             default => null,
         };
 
@@ -48,7 +51,8 @@ class PaymentManager
     public function gatewayFor(Payment $payment): PaymentGateway
     {
         return match ($payment->gateway) {
-            'payway' => PayWayGateway::fromConfig($payment->is_sandbox),
+            // Built for this payment's own method, so an ABA payment is never checked as KHQR (or the reverse)
+            'payway' => PayWayGateway::fromConfig($payment->is_sandbox, $payment->method),
             default => new SimulatedGateway,
         };
     }

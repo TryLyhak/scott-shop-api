@@ -124,10 +124,9 @@ class PaymentController extends Controller
         }
 
         $fields = $request->json()->all();
-        $gateway = PayWayGateway::fromConfig($payments->mode() === 'sandbox');
 
         // Verify the signature BEFORE reading anything else, so unsigned requests learn nothing
-        if (! $gateway->isConfigured() || ! $gateway->isValidCallback($fields, (string) $request->header('X-PayWay-HMAC-SHA512', ''))) {
+        if (! PayWayGateway::isValidCallback($fields, (string) $request->header('X-PayWay-HMAC-SHA512', ''))) {
             return response()->json(['message' => 'Invalid signature.'], 401);
         }
 

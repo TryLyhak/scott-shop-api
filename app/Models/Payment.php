@@ -22,6 +22,7 @@ class Payment extends Model
         'is_sandbox',
         'qr_payload',
         'gateway',
+        'payment_option',
         'deeplink',
         'provider_status',
         'checked_at',

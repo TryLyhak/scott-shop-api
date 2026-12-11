@@ -14,115 +14,24 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
+use Tests\Concerns\FakesPayWay;
 use Tests\TestCase;
 
 // ABA through PayWay (sandbox mode). PayWay is faked: nothing leaves the computer.
-// The fake answers use the field names PayWay really returned (php artisan payway:probe).
+// The pretend PayWay and its helpers are in Tests\Concerns\FakesPayWay (shared with the KHQR tests).
 class PayWayPaymentTest extends TestCase
 {
-    private const MERCHANT = 'ec000999';
-
-    private const API_KEY = 'test-api-key-0123456789abcdef';
-
-    /** What the pretend PayWay answers to each call (tests change these) */
-    private array $purchaseAnswer;
-
-    private array $checkAnswer;
-
-    private array $closeAnswer;
+    use FakesPayWay;
 
     protected function setUp(): void
     {
         parent::setUp();
-
-        config([
-            'payments.mode' => 'sandbox',
-            'payments.payway.merchant_id' => self::MERCHANT,
-            'payments.payway.api_key' => self::API_KEY,
-            'payments.payway.callback_key' => null,
-            'payments.payway.callback_url' => null,
-        ]);
-
-        $this->purchaseAnswer = [[
-            'qrString' => '00020101021230510016abaakhppxxx@abaa0115'.'5303840'.'6304C746',
-            'qrImage' => 'data:image/png;base64,iVBORw0KGgo',
-            'abapay_deeplink' => 'abamobilebank://ababank.com?type=payway&qrcode=000201',
-            'status' => ['code' => '00', 'message' => 'Success!'],
-        ], 200];
-        // Right after the purchase PayWay does not know the transaction yet (seen in the probe)
-        $this->checkAnswer = [['status' => ['code' => 6, 'message' => 'tran_id not found']], 200];
-        $this->closeAnswer = [['status' => ['code' => '00', 'message' => 'Success!']], 200];
-
-        Http::fake(function (Request $request) {
-            $answer = match (true) {
-                str_ends_with($request->url(), '/purchase') => $this->purchaseAnswer,
-                str_ends_with($request->url(), '/check-transaction-2') => $this->checkAnswer,
-                str_ends_with($request->url(), '/close-transaction') => $this->closeAnswer,
-            };
-
-            return Http::response(...$answer);
-        });
+        $this->fakePayWay();
     }
-
-    // ---- helpers ----
 
     private function abaOrder(?User $customer = null): Order
     {
-        return $this->placeOrder($customer ?? $this->makeCustomer(), $this->makeProduct(['price' => 10]), 1, ['payment_method' => 'aba']);
-    }
-
-    // What check-transaction-2 answers once the customer has paid (the KHQR guideline: APPROVED, code 0)
-    private function payWaySays(string $status, float $total, ?float $paid = null, int $statusCode = 0): void
-    {
-        $this->checkAnswer = [[
-            'data' => [
-                'payment_status_code' => $statusCode,
-                'total_amount' => $total,
-                'original_amount' => $total,
-                'refund_amount' => 0,
-                'discount_amount' => 0,
-                'payment_amount' => $paid ?? $total,
-                'payment_currency' => 'USD',
-                'apv' => '123456',
-                'payment_status' => $status,
-                'transaction_date' => '2026-12-11 21:49:19',
-            ],
-            'status' => ['code' => '00', 'message' => 'Success!'],
-        ], 200];
-    }
-
-    private function checkNow(Order $order): array
-    {
-        Sanctum::actingAs($order->user);
-        $data = $this->postJson("/api/v1/orders/{$order->id}/payment/check")->assertOk()->json('data');
-        $this->app['auth']->forgetGuards();
-
-        return $data;
-    }
-
-    // PayWay's callback, signed as its docs' sample does: fields sorted by name, values joined, HMAC-SHA512, base64
-    private function sendCallback(array $fields, ?string $signature = null)
-    {
-        ksort($fields);
-        $signature ??= base64_encode(hash_hmac('sha512', implode('', array_map('strval', $fields)), self::API_KEY, true));
-
-        return $this->postJson('/api/v1/payments/payway/callback', $fields, ['X-PayWay-HMAC-SHA512' => $signature]);
-    }
-
-    private function callbackFor(Payment $payment): array
-    {
-        return [
-            'tran_id' => $payment->merchant_reference,
-            'apv' => '123456',
-            'status' => 0,
-            'total_amount' => (float) $payment->amount,
-            'payment_currency' => 'USD',
-        ];
-    }
-
-    private function checkCalls(): int
-    {
-        return Http::recorded(fn (Request $request) => str_ends_with($request->url(), '/check-transaction-2'))->count();
+        return $this->onlineOrder('aba', $customer);
     }
 
     // ---- starting a payment ----
@@ -176,12 +85,12 @@ class PayWayPaymentTest extends TestCase
 
     public function test_only_methods_with_a_working_provider_are_offered(): void
     {
-        // Sandbox with keys: ABA only (KHQR comes in the next step, ACLEDA has no driver)
+        // Sandbox with keys: KHQR and ABA through PayWay (ACLEDA has no driver)
         $this->getJson('/api/v1/payments/methods')
             ->assertOk()
             ->assertJsonPath('data.mode', 'sandbox')
             ->assertJsonPath('data.sandbox', true)
-            ->assertJsonPath('data.methods', ['cod', 'aba']);
+            ->assertJsonPath('data.methods', ['cod', 'khqr', 'aba']);
 
         // Without the keys ABA disappears too: never a fake success
         config(['payments.payway.api_key' => '']);

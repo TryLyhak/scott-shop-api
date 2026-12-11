@@ -14,12 +14,15 @@ use Throwable;
 
 /**
  * ABA PayWay (https://developer.payway.com.kh): the customer scans the QR (KHQR, any banking app)
- * or taps "Open in ABA Mobile". We never trust a callback or the browser on its own: a payment
- * is paid only when Check transaction says APPROVED and the amount matches to the cent.
+ * or taps "Open in ABA Mobile". One driver for both of our PayWay methods; they differ only in
+ * the payment_option sent to Purchase (see OPTIONS). We never trust a callback or the browser on
+ * its own: a payment is paid only when Check transaction says APPROVED with code 0, about this
+ * tran_id, in our currency, and the amount matches to the cent.
  *
  * The answers below are read with the field names PayWay really returned in the sandbox
  * (php artisan payway:probe, 2026-12-11):
- *   purchase: { qrString, qrImage, abapay_deeplink, status: { code: "00", message } }
+ *   purchase: { qrString, qrImage, abapay_deeplink, status: { code: "00", message, tran_id } }
+ *             (the same shape for abapay_khqr_deeplink and abapay_khqr, both return a deeplink)
  *   check:    { data: { payment_status: "CANCELLED", payment_status_code: 7, total_amount: 0.1,
  *               payment_amount: 0, payment_currency: "", apv, ... }, status: { code: "00" } }
  *             and right after the purchase: { status: { code: 6, message: "tran_id not found" } }
@@ -28,18 +31,37 @@ class PayWayGateway implements PaymentGateway
 {
     private const PATH = '/api/payment-gateway/v1/payments/';
 
+    /**
+     * Our payment method => PayWay's payment_option (both answer JSON with qrString + abapay_deeplink).
+     * aba: the QR plus the ABA Mobile app button. khqr: the QR for any KHQR banking app.
+     */
+    public const OPTIONS = [
+        'aba' => 'abapay_khqr_deeplink',
+        'khqr' => 'abapay_khqr',
+    ];
+
     public function __construct(
         private string $baseUrl,
         private string $merchantId,
         private string $apiKey,
         private string $callbackKey,
         private bool $sandbox,
+        private string $paymentOption,
         private int $timeoutSeconds = 20,
         private ?string $callbackUrl = null,
     ) {}
 
-    /** Built from config/payments.php: the sandbox or the production address and the keys from .env. */
-    public static function fromConfig(bool $sandbox): self
+    /** PayWay's payment_option for one of our methods, or null when PayWay does not handle it (ACLEDA). */
+    public static function optionFor(string $method): ?string
+    {
+        return self::OPTIONS[$method] ?? null;
+    }
+
+    /**
+     * Built from config/payments.php for one method: the sandbox or the production address and the
+     * keys from .env. For a method PayWay does not handle, the gateway counts as "not configured".
+     */
+    public static function fromConfig(bool $sandbox, string $method): self
     {
         $config = config('payments.payway');
         $apiKey = (string) ($config['api_key'] ?? '');
@@ -50,6 +72,7 @@ class PayWayGateway implements PaymentGateway
             apiKey: $apiKey,
             callbackKey: (string) ($config['callback_key'] ?: $apiKey),
             sandbox: $sandbox,
+            paymentOption: (string) self::optionFor($method),
             timeoutSeconds: (int) ($config['timeout_seconds'] ?? 20),
             callbackUrl: $config['callback_url'] ?: null,
         );
@@ -67,18 +90,23 @@ class PayWayGateway implements PaymentGateway
 
     public function isConfigured(): bool
     {
-        return $this->merchantId !== '' && $this->apiKey !== '' && $this->baseUrl !== '';
+        return $this->merchantId !== '' && $this->apiKey !== '' && $this->baseUrl !== '' && $this->paymentOption !== '';
     }
 
-    // Purchase with "abapay_khqr_deeplink": PayWay answers JSON with the QR text and the ABA app link
+    // Purchase: PayWay answers JSON with the QR text and the ABA app link
     public function prepare(Order $order, Payment $payment): array
     {
+        // A gateway built for KHQR must never create an ABA payment, and the reverse
+        if (self::optionFor($payment->method) !== $this->paymentOption || $this->paymentOption === '') {
+            throw new PaymentProviderException("PayWay gateway for {$this->paymentOption} cannot prepare a {$payment->method} payment.");
+        }
+
         $params = [
             'req_time' => PayWaySignature::requestTime(),
             'merchant_id' => $this->merchantId,
             'tran_id' => (string) $payment->merchant_reference,
             'amount' => number_format((float) $payment->amount, 2, '.', ''),
-            'payment_option' => 'abapay_khqr_deeplink',
+            'payment_option' => $this->paymentOption,
             'currency' => $payment->currency ?? 'USD',
             // Our payment window, in minutes (PayWay's minimum is 3)
             'lifetime' => (string) max(3, (int) config('payments.window_minutes')),
@@ -99,6 +127,7 @@ class PayWayGateway implements PaymentGateway
         }
 
         return [
+            'payment_option' => $this->paymentOption,
             'qr_payload' => $qrString,
             'deeplink' => is_string($body['abapay_deeplink'] ?? null) ? $body['abapay_deeplink'] : null,
             'provider_status' => 'PENDING',
@@ -113,6 +142,10 @@ class PayWayGateway implements PaymentGateway
     // Check transaction (check-transaction-2). Every unclear answer means "not paid (yet)".
     public function checkStatus(Payment $payment): ProviderStatus
     {
+        if (! $this->matches($payment)) {
+            return new ProviderStatus(ProviderStatus::UNKNOWN, providerStatus: 'option mismatch');
+        }
+
         $response = $this->send($payment, 'check-transaction-2', $this->transactionParams($payment));
         $body = $response?->json();
 
@@ -123,15 +156,27 @@ class PayWayGateway implements PaymentGateway
         }
 
         $data = $body['data'];
+
+        // We asked about this exact tran_id, so a missing field is fine. But if PayWay names a
+        // DIFFERENT transaction, the answer is not about our payment: we know nothing.
+        foreach ([$body['status'] ?? [], $data] as $part) {
+            if (is_array($part) && array_key_exists('tran_id', $part) && (string) $part['tran_id'] !== (string) $payment->merchant_reference) {
+                Log::warning("PayWay answered about another tran_id for {$payment->merchant_reference}.");
+
+                return new ProviderStatus(ProviderStatus::UNKNOWN, providerStatus: 'tran_id mismatch');
+            }
+        }
+
         $status = strtoupper((string) ($data['payment_status'] ?? ''));
 
         // APPROVED with code 0 is the only "paid" (PayWay's KHQR guideline: payment_status_code 0 = success)
         if ($status === 'APPROVED' && (string) ($data['payment_status_code'] ?? '') === '0') {
             return new ProviderStatus(
                 ProviderStatus::PAID,
-                amountCents: $this->paidAmountCents($data, $payment),
+                amountCents: $this->paidAmountCents($data),
                 providerReference: (string) $payment->merchant_reference,
                 providerStatus: $status,
+                currency: strtoupper((string) ($data['payment_currency'] ?? '')),
             );
         }
 
@@ -144,7 +189,7 @@ class PayWayGateway implements PaymentGateway
     // Close transaction: after this PayWay refuses (or reverses) any late payment
     public function cancel(Payment $payment): bool
     {
-        if (! $this->isConfigured()) {
+        if (! $this->isConfigured() || ! $this->matches($payment)) {
             return false;
         }
 
@@ -157,12 +202,17 @@ class PayWayGateway implements PaymentGateway
      * PayWay's callback signature, as the docs' "Verify Callback Signature" sample does it:
      * sort the posted fields by name, join their values (arrays as JSON), HMAC-SHA512 with the
      * secret key, base64, and compare with the X-PayWay-HMAC-SHA512 header.
+     * Static: it is checked BEFORE we know which payment (ABA or KHQR) the callback is about,
+     * and the key is the same for every payment_option.
      *
      * @param  array<string, mixed>  $fields
      */
-    public function isValidCallback(array $fields, string $signature): bool
+    public static function isValidCallback(array $fields, string $signature): bool
     {
-        if ($this->callbackKey === '' || $signature === '' || $fields === []) {
+        $config = config('payments.payway');
+        $key = (string) ($config['callback_key'] ?: $config['api_key']);
+
+        if ((string) $config['merchant_id'] === '' || $key === '' || $signature === '' || $fields === []) {
             return false;
         }
 
@@ -172,26 +222,43 @@ class PayWayGateway implements PaymentGateway
             $joined .= is_array($value) ? (string) json_encode($value) : (string) $value;
         }
 
-        return hash_equals(base64_encode(hash_hmac('sha512', $joined, $this->callbackKey, true)), $signature);
+        return hash_equals(base64_encode(hash_hmac('sha512', $joined, $key, true)), $signature);
+    }
+
+    /**
+     * True when this payment really belongs to this gateway: made by PayWay, with the same
+     * payment_option (so an ABA payment is never checked or closed as KHQR, or the reverse).
+     */
+    private function matches(Payment $payment): bool
+    {
+        $matches = $payment->gateway === 'payway'
+            && $this->paymentOption !== ''
+            && $payment->payment_option === $this->paymentOption
+            && self::optionFor($payment->method) === $this->paymentOption;
+
+        if (! $matches) {
+            Log::warning("PayWay {$this->paymentOption} gateway refused payment {$payment->merchant_reference} ({$payment->method}, {$payment->payment_option}).");
+        }
+
+        return $matches;
     }
 
     /**
      * The amount PayWay says was paid, in cents. total_amount is what the transaction was for.
-     * When PayWay also reports payment_amount in the same currency, that must agree too:
-     * if it does not, we return it, so the cent check refuses the payment.
+     * When PayWay also reports payment_amount, that must agree too: if it does not, we return it,
+     * so the cent check refuses the payment. (The currency is checked by PaymentVerificationService.)
      *
      * @param  array<string, mixed>  $data
      */
-    private function paidAmountCents(array $data, Payment $payment): ?int
+    private function paidAmountCents(array $data): ?int
     {
         if (! is_numeric($data['total_amount'] ?? null)) {
             return null;
         }
 
         $total = (int) round((float) $data['total_amount'] * 100);
-        $sameCurrency = strtoupper((string) ($data['payment_currency'] ?? '')) === strtoupper($payment->currency ?? 'USD');
 
-        if ($sameCurrency && is_numeric($data['payment_amount'] ?? null)) {
+        if (is_numeric($data['payment_amount'] ?? null)) {
             $paid = (int) round((float) $data['payment_amount'] * 100);
 
             return $paid === $total ? $total : $paid;
