@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\Admin\AttributeController;
 use App\Http\Controllers\Api\V1\Admin\AttributeValueController;
 use App\Http\Controllers\Api\V1\Admin\AuditLogController;
 use App\Http\Controllers\Api\V1\Admin\CategoryController as AdminCategoryController;
+use App\Http\Controllers\Api\V1\Admin\ChatController as AdminChatController;
 use App\Http\Controllers\Api\V1\Admin\CouponController as AdminCouponController;
 use App\Http\Controllers\Api\V1\Admin\CustomerController;
 use App\Http\Controllers\Api\V1\Admin\CustomerLoyaltyController;
@@ -21,6 +22,7 @@ use App\Http\Controllers\Api\V1\Admin\StaffController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CartController;
 use App\Http\Controllers\Api\V1\CategoryController;
+use App\Http\Controllers\Api\V1\ChatController;
 use App\Http\Controllers\Api\V1\CheckoutController;
 use App\Http\Controllers\Api\V1\DeliveryController;
 use App\Http\Controllers\Api\V1\FlashSaleController;
@@ -106,6 +108,11 @@ Route::prefix('v1')->group(function () {
         Route::get('/notifications', [NotificationController::class, 'index']);
         Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
         Route::post('/notifications/{id}/read', [NotificationController::class, 'markRead'])->whereUuid('id');
+        // Chat with the store (customers only). Always "my" conversation: no id in these routes.
+        Route::get('/chat', [ChatController::class, 'show']);
+        Route::get('/chat/messages', [ChatController::class, 'messages']);
+        Route::post('/chat/messages', [ChatController::class, 'send'])->middleware('throttle:20,1');
+        Route::post('/chat/read', [ChatController::class, 'read']);
     });
 
     // Public catalog routes
@@ -262,6 +269,24 @@ Route::prefix('v1')->group(function () {
                 ->whereNumber('flashSale');
             Route::delete('/flash-sales/{flashSale}', [AdminFlashSaleController::class, 'destroy'])
                 ->whereNumber('flashSale');
+        });
+
+        // Support chat. chat.view = read the chats; chat.reply = answer, assign, close and reopen.
+        Route::prefix('chat/conversations')->group(function () {
+            Route::middleware('permission:chat.view')->group(function () {
+                Route::get('/', [AdminChatController::class, 'index']);
+                Route::get('/{conversation}', [AdminChatController::class, 'show'])->whereNumber('conversation');
+                Route::get('/{conversation}/messages', [AdminChatController::class, 'messages'])->whereNumber('conversation');
+                Route::post('/{conversation}/read', [AdminChatController::class, 'read'])->whereNumber('conversation');
+            });
+            Route::middleware('permission:chat.reply')->group(function () {
+                Route::post('/{conversation}/messages', [AdminChatController::class, 'reply'])
+                    ->whereNumber('conversation')
+                    ->middleware('throttle:20,1');
+                Route::patch('/{conversation}/assign', [AdminChatController::class, 'assign'])->whereNumber('conversation');
+                Route::post('/{conversation}/close', [AdminChatController::class, 'close'])->whereNumber('conversation');
+                Route::post('/{conversation}/reopen', [AdminChatController::class, 'reopen'])->whereNumber('conversation');
+            });
         });
     });
 });

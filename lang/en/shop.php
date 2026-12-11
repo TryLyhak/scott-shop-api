@@ -103,4 +103,10 @@ return [
         'added' => 'Added to your wishlist.',
         'removed' => 'Removed from your wishlist.',
     ],
+
+    // The customer chat with the store
+    'chat' => [
+        'customers_only' => 'The chat is for customer accounts. Staff answer chats in the admin area.',
+        'sent' => 'Message sent.',
+    ],
 ];
