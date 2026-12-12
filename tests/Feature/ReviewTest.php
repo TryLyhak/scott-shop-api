@@ -5,8 +5,10 @@ namespace Tests\Feature;
 use App\Models\Product;
 use App\Models\Review;
 use App\Models\User;
+use App\Services\ReviewService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class ReviewTest extends TestCase
@@ -24,11 +26,11 @@ class ReviewTest extends TestCase
     {
         return Review::create(array_merge([
             'product_id' => $product->id,
-            'user_id'    => $user->id,
-            'rating'     => 5,
-            'title'      => 'Great',
-            'comment'    => 'Loved it',
-            'status'     => 'approved',
+            'user_id' => $user->id,
+            'rating' => 5,
+            'title' => 'Great',
+            'comment' => 'Loved it',
+            'status' => 'approved',
         ], $attributes));
     }
 
@@ -87,8 +89,8 @@ class ReviewTest extends TestCase
 
         Sanctum::actingAs($customer);
         $this->postJson("/api/v1/products/{$product->id}/reviews", [
-            'rating'  => 4,
-            'title'   => 'Good',
+            'rating' => 4,
+            'title' => 'Good',
             'comment' => 'Nice product',
         ])->assertStatus(201)->assertJsonPath('data.status', 'pending');
 
@@ -154,7 +156,7 @@ class ReviewTest extends TestCase
         $product = $this->makeProduct();
         $customer = $this->makeCustomer();
         $review = $this->makeReview($customer, $product, ['status' => 'approved']);
-        app(\App\Services\ReviewService::class)->refreshProductStats($product->id);
+        app(ReviewService::class)->refreshProductStats($product->id);
 
         Sanctum::actingAs($customer);
         $this->patchJson("/api/v1/reviews/{$review->id}", ['rating' => 2, 'comment' => 'Changed my mind'])
@@ -184,7 +186,7 @@ class ReviewTest extends TestCase
         $product = $this->makeProduct();
         $customer = $this->makeCustomer();
         $review = $this->makeReview($customer, $product);
-        app(\App\Services\ReviewService::class)->refreshProductStats($product->id);
+        app(ReviewService::class)->refreshProductStats($product->id);
         $this->assertEquals(1, $product->fresh()->reviews_count);
 
         Sanctum::actingAs($customer);
@@ -255,7 +257,7 @@ class ReviewTest extends TestCase
     {
         $product = $this->makeProduct();
         $review = $this->makeReview($this->makeCustomer(), $product, ['rating' => 5]);
-        app(\App\Services\ReviewService::class)->refreshProductStats($product->id);
+        app(ReviewService::class)->refreshProductStats($product->id);
 
         Sanctum::actingAs($this->makeStaff('store_manager'));
         $this->patchJson("/api/v1/admin/reviews/{$review->id}/status", ['status' => 'hidden'])->assertOk();
@@ -282,7 +284,7 @@ class ReviewTest extends TestCase
     {
         $product = $this->makeProduct();
         $review = $this->makeReview($this->makeCustomer(), $product);
-        app(\App\Services\ReviewService::class)->refreshProductStats($product->id);
+        app(ReviewService::class)->refreshProductStats($product->id);
 
         Sanctum::actingAs($this->makeStaff('store_manager'));
         $this->deleteJson("/api/v1/admin/reviews/{$review->id}")->assertOk();
@@ -290,5 +292,52 @@ class ReviewTest extends TestCase
         $this->assertDatabaseCount('reviews', 0);
         $this->assertEquals(0, $product->fresh()->reviews_count);
         $this->assertDatabaseHas('audit_logs', ['action' => 'review.deleted']);
+    }
+
+    /**
+     * Name in the account => name shown with the public review.
+     *
+     * @return array<string, array{0: string, 1: string}>
+     */
+    public static function reviewerNames(): array
+    {
+        return [
+            'first and last name' => ['Dara Sok', 'Dara S.'],
+            'three words: the initial of the last one' => ['Sok Dara Chan', 'Sok C.'],
+            'one word' => ['Dara', 'Dara'],
+            'extra spaces' => ["  Dara \t  Sok  ", 'Dara S.'],
+            'lower case last name' => ['dara sok', 'dara S.'],
+            'Khmer name' => ['សុខ ដារ៉ា', 'សុខ ដ.'],
+            'Khmer name with a zero-width space' => ["សុខ\u{200B}ដារ៉ា", 'សុខ ដ.'],
+            'Khmer one word' => ['ដារ៉ា', 'ដារ៉ា'],
+            'a note in brackets is skipped' => ['QA Tester One (edited)', 'QA O.'],
+            'a number at the end is skipped' => ['Dara 2', 'Dara'],
+            'a dash alone is not a word' => ['Dara - Sok', 'Dara S.'],
+            'accented letters' => ['Élodie ångström', 'Élodie Å.'],
+            'empty name' => ['', 'Customer'],
+            'only spaces' => ['   ', 'Customer'],
+            'only symbols' => ['- ()', 'Customer'],
+        ];
+    }
+
+    #[DataProvider('reviewerNames')]
+    public function test_the_public_list_shows_a_short_private_reviewer_name(string $accountName, string $shown): void
+    {
+        $product = $this->makeProduct();
+        $this->makeReview($this->makeCustomer(['name' => $accountName]), $product);
+
+        $this->getJson("/api/v1/products/{$product->slug}/reviews")
+            ->assertOk()
+            ->assertJsonPath('data.0.reviewer', $shown);
+    }
+
+    public function test_a_reviewer_without_a_name_is_called_customer_in_khmer_too(): void
+    {
+        $product = $this->makeProduct();
+        $this->makeReview($this->makeCustomer(['name' => '']), $product);
+
+        $this->getJson("/api/v1/products/{$product->slug}/reviews", ['Accept-Language' => 'km'])
+            ->assertOk()
+            ->assertJsonPath('data.0.reviewer', 'អតិថិជន');
     }
 }

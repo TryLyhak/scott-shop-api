@@ -99,6 +99,7 @@ return [
         'thanks' => 'Thank you! Your review will appear after it has been approved.',
         'updated' => 'Your review was updated and will appear again after it has been approved.',
         'deleted' => 'Your review was deleted.',
+        'anonymous' => 'Customer',
     ],
 
     'wishlist' => [
