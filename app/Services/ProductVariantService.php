@@ -23,9 +23,9 @@ class ProductVariantService
      *
      * @param  array{sku: string, price?: ?float, sale_price?: ?float, stock_quantity?: int, is_active?: bool, attribute_value_ids: array<int, int>}  $data
      */
-    public function create(Product $product, array $data): ProductVariant
+    public function create(?User $actor, Product $product, array $data): ProductVariant
     {
-        return DB::transaction(function () use ($product, $data) {
+        return DB::transaction(function () use ($actor, $product, $data) {
             $product = Product::query()->lockForUpdate()->findOrFail($product->id);
 
             if (! $product->has_variants) {
@@ -36,10 +36,19 @@ class ProductVariantService
 
             $valueIds = $this->normalizeIds($data['attribute_value_ids']);
             $this->ensureValidCombination($product, $valueIds);
-            $this->ensureSalePriceIsLower($product, $data['price'] ?? null, $data['sale_price'] ?? null);
+            $this->ensureSalePriceIsLower($data['price'] ?? null, $data['sale_price'] ?? null);
 
             $variant = $product->variants()->create(collect($data)->except('attribute_value_ids')->all());
             $variant->values()->sync($valueIds);
+
+            $variant->load('values');
+            $this->audit->record($actor, 'product_variant.created', "Added the variant {$variant->sku} ({$variant->label()}) to the product {$product->name}.", $product, [
+                'variant_id' => $variant->id,
+                'sku' => $variant->sku,
+                'options' => $variant->label(),
+                'price' => $variant->price !== null ? (float) $variant->price : null,
+                'stock_quantity' => $variant->stock_quantity,
+            ]);
 
             return $variant;
         });
@@ -50,9 +59,9 @@ class ProductVariantService
      *
      * @param  array{sku?: string, price?: ?float, sale_price?: ?float, stock_quantity?: int, is_active?: bool, attribute_value_ids?: array<int, int>}  $data
      */
-    public function update(Product $product, ProductVariant $variant, array $data): ProductVariant
+    public function update(?User $actor, Product $product, ProductVariant $variant, array $data): ProductVariant
     {
-        return DB::transaction(function () use ($product, $variant, $data) {
+        return DB::transaction(function () use ($actor, $product, $variant, $data) {
             $product = Product::query()->lockForUpdate()->findOrFail($product->id);
 
             if (array_key_exists('attribute_value_ids', $data)) {
@@ -63,12 +72,31 @@ class ProductVariantService
             // Use the value from the request if sent, otherwise the saved value
             $price = array_key_exists('price', $data) ? $data['price'] : $variant->price;
             $salePrice = array_key_exists('sale_price', $data) ? $data['sale_price'] : $variant->sale_price;
-            $this->ensureSalePriceIsLower($product, $price, $salePrice);
+            $this->ensureSalePriceIsLower($price, $salePrice);
 
-            $variant->update(collect($data)->except('attribute_value_ids')->all());
+            $variant->fill(collect($data)->except('attribute_value_ids')->all());
+            $changed = $variant->getDirty();
+            $before = array_intersect_key($variant->getOriginal(), $changed);
+            $variant->save();
 
             if (isset($valueIds)) {
-                $variant->values()->sync($valueIds);
+                $synced = $variant->values()->sync($valueIds);
+                if ($synced['attached'] || $synced['detached']) {
+                    $changed['options'] = true;
+                }
+            }
+
+            if ($changed !== []) {
+                $variant->load('values');
+                $values = [];
+                foreach (array_intersect_key($changed, array_flip(['sku', 'price', 'sale_price', 'stock_quantity', 'is_active'])) as $field => $new) {
+                    $values[$field] = ['from' => $before[$field] ?? null, 'to' => $new];
+                }
+                $this->audit->record($actor, 'product_variant.updated', "Updated the variant {$variant->sku} ({$variant->label()}) of the product {$product->name}: ".implode(', ', array_keys($changed)).'.', $product, [
+                    'variant_id' => $variant->id,
+                    'fields' => array_keys($changed),
+                    'changes' => $values,
+                ]);
             }
 
             return $variant;
@@ -159,12 +187,17 @@ class ProductVariantService
         }
     }
 
-    // A sale price must be lower than the variant's price, or the product price when the variant has none
-    private function ensureSalePriceIsLower(Product $product, mixed $price, mixed $salePrice): void
+    // A variant sale price needs the variant's own price, and must be lower than it
+    private function ensureSalePriceIsLower(mixed $price, mixed $salePrice): void
     {
-        $effectivePrice = $price ?? $product->price;
+        // No own price: the variant follows the product's price and sale price
+        if ($salePrice !== null && $price === null) {
+            throw ValidationException::withMessages([
+                'sale_price' => ['Give this option its own price first. Without one, it follows the product price and sale price.'],
+            ]);
+        }
 
-        if ($salePrice !== null && (float) $salePrice >= (float) $effectivePrice) {
+        if ($salePrice !== null && (float) $salePrice >= (float) $price) {
             throw ValidationException::withMessages([
                 'sale_price' => ['The sale price must be lower than the price.'],
             ]);

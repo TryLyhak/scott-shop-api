@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\SaveCategoryRequest;
 use App\Http\Resources\Admin\AdminCategoryResource;
 use App\Models\Category;
+use App\Services\AuditLogger;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Str;
 
@@ -20,7 +22,7 @@ class CategoryController extends Controller
         $categories = Category::query()
             ->whereNull('parent_id')
             ->withCount('products')
-            ->with(['children' => fn($query) => $query->withCount('products')])
+            ->with(['children' => fn ($query) => $query->withCount('products')])
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get();
@@ -29,7 +31,7 @@ class CategoryController extends Controller
     }
 
     // POST /api/v1/admin/categories  (needs categories.create)
-    public function store(SaveCategoryRequest $request): JsonResponse
+    public function store(SaveCategoryRequest $request, AuditLogger $audit): JsonResponse
     {
         $data = $request->validated();
 
@@ -43,26 +45,46 @@ class CategoryController extends Controller
 
         $category->refresh(); // to get the products_count attribute
 
+        $audit->record($request->user(), 'category.created', "Created the category {$category->name}.", $category, [
+            'name' => $category->name,
+            'parent_id' => $category->parent_id,
+        ]);
+
         return response()->json([
             'message' => 'Category created successfully',
-            'data'    => new AdminCategoryResource($category->loadCount('products')),
+            'data' => new AdminCategoryResource($category->loadCount('products')),
         ], 201);
     }
 
     // PATCH /api/v1/admin/categories/{category}  (needs categories.update)
-    public function update(SaveCategoryRequest $request, Category $category): JsonResponse
+    public function update(SaveCategoryRequest $request, AuditLogger $audit, Category $category): JsonResponse
     {
         // Only the fields that were sent are changed
-        $category->update($request->validated());
+        $category->fill($request->validated());
+        $changed = $category->getDirty();
+        $before = array_intersect_key($category->getOriginal(), $changed);
+        $category->save();
+
+        if ($changed !== []) {
+            // Short fields with old and new values; descriptions are only named
+            $values = [];
+            foreach (array_intersect_key($changed, array_flip(['name', 'name_km', 'slug', 'parent_id', 'is_active', 'sort_order'])) as $field => $new) {
+                $values[$field] = ['from' => $before[$field] ?? null, 'to' => $new];
+            }
+            $audit->record($request->user(), 'category.updated', "Updated the category {$category->name}: ".implode(', ', array_keys($changed)).'.', $category, [
+                'fields' => array_keys($changed),
+                'changes' => $values,
+            ]);
+        }
 
         return response()->json([
             'message' => 'Category updated successfully',
-            'data'    => new AdminCategoryResource($category->loadCount('products')),
+            'data' => new AdminCategoryResource($category->loadCount('products')),
         ]);
     }
 
     // DELETE /api/v1/admin/categories/{category}  (needs categories.delete)
-    public function destroy(Category $category): JsonResponse
+    public function destroy(Request $request, AuditLogger $audit, Category $category): JsonResponse
     {
         if ($category->children()->exists()) {
             return response()->json([
@@ -91,6 +113,12 @@ class CategoryController extends Controller
             throw $e;
         }
 
+        // Only a delete that really happened is recorded (the row is gone, so no subject)
+        $audit->record($request->user(), 'category.deleted', "Deleted the category {$category->name}.", null, [
+            'category_id' => $category->id,
+            'name' => $category->name,
+        ]);
+
         return response()->json(['message' => 'Category deleted successfully']);
     }
 
@@ -108,7 +136,7 @@ class CategoryController extends Controller
         $counter = 2;
 
         while (Category::where('slug', $slug)->exists()) {
-            $slug = $base . '-' . $counter;
+            $slug = $base.'-'.$counter;
             $counter++;
         }
 

@@ -185,9 +185,9 @@ class CheckoutService
             $loyaltyCents = $loyalty['discount_cents'];
 
             // 7. The delivery fee comes from the backend, never from the browser.
-            // Free delivery is judged on the amount left after the coupon.
-            // Points work like money the customer pays, so they do not change it.
-            $quote = $this->delivery->quote($address->province, $subtotalCents - $discountCents);
+            // Free delivery is judged on the subtotal AFTER flash prices and BEFORE the coupon,
+            // so a coupon never takes free delivery away. Points do not change it either.
+            $quote = $this->delivery->quote($address->province, $subtotalCents);
 
             if (! $quote) {
                 throw ValidationException::withMessages([

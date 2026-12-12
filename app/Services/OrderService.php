@@ -80,7 +80,9 @@ class OrderService
                     ]);
                 }
 
+                $from = $order->status;
                 $this->cancelLocked($order, $note ?: 'Cancelled by staff', $staff->id);
+                $this->auditStatusChange($staff, $order, $from, 'cancelled', $note);
 
                 // NOTIFY the customer that the store cancelled their order
                 $order->user->notify(new OrderStatusChanged($order, 'cancelled'));
@@ -97,6 +99,7 @@ class OrderService
                 'note' => $note,
                 'changed_by' => $staff->id,
             ]);
+            $this->auditStatusChange($staff, $order, $from, $newStatus, $note);
 
             // NOTIFY the customer: "Your order is now shipped" (also covers the shipping updates)
             $order->user->notify(new OrderStatusChanged($order, $newStatus));
@@ -113,6 +116,19 @@ class OrderService
 
             return $this->withDetails($order);
         });
+    }
+
+    // One audit entry for a staff status change (inside the same transaction as the change)
+    private function auditStatusChange(User $staff, Order $order, string $from, string $to, ?string $note): void
+    {
+        app(AuditLogger::class)->record(
+            $staff,
+            'order.status_changed',
+            "Changed order {$order->order_number} from {$from} to {$to}.",
+            $order,
+            // The note is short text staff typed for the timeline (limited by the request rules)
+            ['order_number' => $order->order_number, 'from' => $from, 'to' => $to, 'note' => $note],
+        );
     }
 
     // Staff record the cash collected on delivery
@@ -176,6 +192,14 @@ class OrderService
             }
 
             $order->update(['payment_status' => 'paid']);
+
+            app(AuditLogger::class)->record(
+                $staff,
+                'order.cod_recorded',
+                'Recorded $'.number_format((float) $order->total, 2)." cash for order {$order->order_number}.",
+                $order,
+                ['order_number' => $order->order_number, 'amount' => (float) $order->total],
+            );
 
             // NOTIFY the customer that the cash was received (staff did this themselves, so no staff alert)
             $order->user->notify(new PaymentConfirmed($order, 'cod'));

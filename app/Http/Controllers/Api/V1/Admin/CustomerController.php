@@ -124,6 +124,8 @@ class CustomerController extends Controller
                 ['orders as total_ordered' => fn ($orders) => $orders->whereNotIn('status', self::NOT_COUNTED)],
                 'total'
             )
-            ->withMax('orders as last_order_at', 'created_at');
+            ->withMax('orders as last_order_at', 'created_at')
+            // A MAX() comes back as plain text with no time zone; as a date it is sent in UTC ("...Z")
+            ->withCasts(['last_order_at' => 'datetime']);
     }
 }

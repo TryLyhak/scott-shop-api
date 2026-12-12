@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\AttributeValue;
+use App\Models\FlashSale;
 use App\Models\ProductVariant;
 use App\Services\FlashSaleService;
 use Illuminate\Http\Request;
@@ -14,11 +15,6 @@ class ProductResource extends JsonResource
     // Decides which fields the API returns for one product
     public function toArray(Request $request): array
     {
-        $onSale = $this->sale_price !== null && $this->sale_price < $this->price;
-
-        // The price right now, decided by the server: normal price, sale price or flash price
-        $price = app(FlashSaleService::class)->priceFor($this->resource);
-
         // Simple availability label, from the product's own stock
         $stockStatus = match (true) {
             $this->stock_quantity <= 0 => 'out_of_stock',
@@ -28,6 +24,9 @@ class ProductResource extends JsonResource
 
         // A product with variants is in stock when at least one active variant has stock
         $variants = $this->has_variants ? $this->loadedVariants() : collect();
+
+        // The price right now, decided by the server (normal, sale or flash price)
+        $shown = $this->shownPrice($variants);
         if ($this->has_variants) {
             $stockStatus = $variants->contains(fn (ProductVariant $variant) => $variant->is_active && $variant->stock_quantity > 0)
                 ? 'in_stock'
@@ -46,13 +45,15 @@ class ProductResource extends JsonResource
             'description' => $this->description,
             'description_km' => $this->description_km,
             'brand' => $this->brand,
-            'price' => (float) $this->price,
-            'sale_price' => $this->sale_price !== null ? (float) $this->sale_price : null,
+            // For a product with options these 5 fields describe its CHEAPEST active option
+            // (see shownPrice), so "From $X", the sale badge and the product page agree.
+            'price' => $shown['price'],
+            'sale_price' => $shown['sale_price'],
             // The price the customer pays right now (a live flash sale is already included)
-            'current_price' => (float) ($price['unit_cents'] / 100),
-            'on_sale' => $onSale || $price['flash_sale'] !== null,
+            'current_price' => $shown['current_price'],
+            'on_sale' => $shown['on_sale'],
             // {id, name, ends_at} while a flash sale gives this price, otherwise null
-            'flash_sale' => FlashSaleService::summary($price['flash_sale']),
+            'flash_sale' => FlashSaleService::summary($shown['flash_sale']),
             'stock_status' => $stockStatus,
             'has_variants' => $this->has_variants,
             // Only for products with variants: every variant, and the choices to show (Size: S, M...)
@@ -64,6 +65,47 @@ class ProductResource extends JsonResource
             'main_image' => $mainImage ? asset('storage/'.$mainImage->path) : null,
             'images' => ProductImageResource::collection($this->whenLoaded('images')),
             'category' => new CategoryResource($this->whenLoaded('category')),
+        ];
+    }
+
+    /**
+     * The price to show for this product.
+     * A product with options shows its cheapest active option (the "From" price) with that option's
+     * normal price, sale price and flash sale. Without options: the product's own prices.
+     *
+     * @param  Collection<int, ProductVariant>  $variants
+     * @return array{price: float, sale_price: ?float, current_price: float, on_sale: bool, flash_sale: ?FlashSale}
+     */
+    private function shownPrice(Collection $variants): array
+    {
+        $flashSales = app(FlashSaleService::class);
+
+        $cheapest = null;
+        foreach ($variants->where('is_active', true) as $variant) {
+            $price = $flashSales->priceFor($this->resource, $variant);
+            if ($cheapest === null || $price['unit_cents'] < $cheapest['price']['unit_cents']) {
+                $cheapest = ['variant' => $variant, 'price' => $price];
+            }
+        }
+
+        if ($cheapest !== null) {
+            $variant = $cheapest['variant'];
+            $price = $cheapest['price'];
+            $normalPrice = $variant->effective_price;
+            $salePrice = $variant->active_sale_price;
+        } else {
+            // A simple product (or one whose options are all switched off)
+            $price = $flashSales->priceFor($this->resource);
+            $normalPrice = (float) $this->price;
+            $salePrice = $this->sale_price !== null && $this->sale_price < $this->price ? (float) $this->sale_price : null;
+        }
+
+        return [
+            'price' => $normalPrice,
+            'sale_price' => $salePrice,
+            'current_price' => $price['unit_cents'] / 100,
+            'on_sale' => $salePrice !== null || $price['flash_sale'] !== null,
+            'flash_sale' => $price['flash_sale'],
         ];
     }
 

@@ -27,7 +27,8 @@ class ProductVariantResource extends JsonResource
             'sku' => $this->sku,
             // The normal price (the product price when the variant has none of its own)
             'price' => $this->effective_price,
-            'sale_price' => $this->on_sale ? (float) $this->sale_price : null,
+            // The sale price in effect (its own, or the product's when it has no own price)
+            'sale_price' => $this->active_sale_price,
             'current_price' => (float) ($price['unit_cents'] / 100),
             'on_sale' => $this->on_sale || $price['flash_sale'] !== null,
             'flash_sale' => FlashSaleService::summary($price['flash_sale']),

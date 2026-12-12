@@ -43,21 +43,41 @@ class ProductVariant extends Model
             ->orderBy('attribute_values.attribute_id');
     }
 
+    // A short name for staff, e.g. "M / Black" (the values in attribute order)
+    public function label(): string
+    {
+        return $this->values->pluck('value')->implode(' / ');
+    }
+
+    // THE VARIANT PRICE RULE
+    // - No own price: the variant follows the product, its price AND its sale price.
+    // - Own price: the variant uses its own price and its own (optional) sale price.
+
     // The normal price of this variant: its own price, or the product price when it has none
     protected function effectivePrice(): Attribute
     {
         return Attribute::get(fn () => (float) ($this->price ?? $this->product->price));
     }
 
-    // True when the variant has a sale price below its normal price
-    protected function onSale(): Attribute
+    // The sale price that applies to this variant right now (null when it is not on sale)
+    protected function activeSalePrice(): Attribute
     {
-        return Attribute::get(fn () => $this->sale_price !== null && (float) $this->sale_price < $this->effective_price);
+        return Attribute::get(function () {
+            $salePrice = $this->price === null ? $this->product->sale_price : $this->sale_price;
+
+            return $salePrice !== null && (float) $salePrice < $this->effective_price ? (float) $salePrice : null;
+        });
     }
 
-    // The price the customer pays right now for this variant
+    // True when the variant is cheaper than its normal price
+    protected function onSale(): Attribute
+    {
+        return Attribute::get(fn () => $this->active_sale_price !== null);
+    }
+
+    // The price the customer pays right now for this variant (without a flash sale)
     protected function currentPrice(): Attribute
     {
-        return Attribute::get(fn () => $this->on_sale ? (float) $this->sale_price : $this->effective_price);
+        return Attribute::get(fn () => $this->active_sale_price ?? $this->effective_price);
     }
 }

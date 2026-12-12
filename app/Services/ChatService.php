@@ -260,7 +260,7 @@ class ChatService
                 $staff,
                 'chat.assigned',
                 $staffId
-                    ? "Assigned the chat with {$conversation->customer->email} to staff #{$staffId}."
+                    ? "Assigned the chat with {$conversation->customer->email} to ".User::whereKey($staffId)->value('name').'.'
                     : "Unassigned the chat with {$conversation->customer->email}.",
                 $conversation,
                 ['from' => $from, 'to' => $staffId],

@@ -7,8 +7,24 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class AuditLog extends Model
 {
-    // The database fills created_at by itself, and there is no updated_at column
-    public $timestamps = false;
+    // Laravel fills created_at (in UTC). There is no updated_at column.
+    public const UPDATED_AT = null;
+
+    // The areas the audit page can filter by, and the action prefixes of each one
+    public const AREAS = [
+        'product' => ['product.', 'product_variant.', 'product_image.'],
+        'category' => ['category.'],
+        'order' => ['order.'],
+        'coupon' => ['coupon.'],
+        'flash_sale' => ['flash_sale.'],
+        'loyalty' => ['loyalty.'],
+        'customer' => ['customer.'],
+        'staff' => ['staff.'],
+        'review' => ['review.'],
+        'chat' => ['chat.'],
+        'delivery_zone' => ['delivery_zone.'],
+        'system' => ['system.'],
+    ];
 
     protected $fillable = [
         'user_id',
@@ -23,7 +39,7 @@ class AuditLog extends Model
     protected function casts(): array
     {
         return [
-            'metadata'   => 'array',
+            'metadata' => 'array',
             'created_at' => 'datetime',
         ];
     }
@@ -31,8 +47,8 @@ class AuditLog extends Model
     // An audit entry is append-only: it can never be changed or deleted through the application
     protected static function booted(): void
     {
-        static::updating(fn() => false);
-        static::deleting(fn() => false);
+        static::updating(fn () => false);
+        static::deleting(fn () => false);
     }
 
     // The staff member who did it

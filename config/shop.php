@@ -9,6 +9,11 @@ return [
     // The Angular shop's address, used in links inside emails (e.g. the password reset link)
     'frontend_url' => rtrim((string) env('FRONTEND_URL', 'http://localhost:4200'), '/'),
 
+    // The shop's own time zone. Times are STORED in UTC; this is only for what people read
+    // as "a day": the date inside an order number and the days of the dashboard chart.
+    // Cambodia has no daylight saving, so it is always UTC+7.
+    'timezone' => 'Asia/Phnom_Penh',
+
     // Cambodia's capital and provinces: addresses and delivery zones use these exact names
     'provinces' => [
         'Phnom Penh', 'Banteay Meanchey', 'Battambang', 'Kampong Cham', 'Kampong Chhnang',

@@ -30,6 +30,14 @@ class AuditLogController extends Controller
             $query->where('action', $filters['action']);
         }
 
+        if (! empty($filters['area'])) {
+            $query->where(function ($inArea) use ($filters) {
+                foreach (AuditLog::AREAS[$filters['area']] as $prefix) {
+                    $inArea->orWhere('action', 'like', $prefix.'%');
+                }
+            });
+        }
+
         if (! empty($filters['user_id'])) {
             $query->where('user_id', $filters['user_id']);
         }

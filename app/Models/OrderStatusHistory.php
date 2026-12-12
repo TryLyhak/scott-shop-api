@@ -7,8 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class OrderStatusHistory extends Model
 {
-    // The database fills created_at by itself, and there is no updated_at column
-    public $timestamps = false;
+    // Laravel fills created_at (in UTC). There is no updated_at column.
+    public const UPDATED_AT = null;
 
     protected $fillable = ['order_id', 'from_status', 'to_status', 'note', 'changed_by'];
 

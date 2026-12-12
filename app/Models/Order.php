@@ -70,11 +70,14 @@ class Order extends Model
         ];
     }
 
-    // A unique, readable number such as SS-20261128-K7M2QX
+    // A unique, readable number such as SS-20261128-K7M2QX.
+    // The date is the shop's local date (Phnom Penh), so an order at 6 AM gets today's date.
     public static function generateNumber(): string
     {
+        $localDate = now(config('shop.timezone'))->format('Ymd');
+
         do {
-            $number = 'SS-'.now()->format('Ymd').'-'.Str::upper(Str::random(6));
+            $number = 'SS-'.$localDate.'-'.Str::upper(Str::random(6));
         } while (static::where('order_number', $number)->exists());
 
         return $number;

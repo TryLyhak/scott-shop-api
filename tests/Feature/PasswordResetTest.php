@@ -53,6 +53,10 @@ class PasswordResetTest extends TestCase
 
     public function test_forgot_password_gives_the_same_answer_for_every_email(): void
     {
+        // The shop address comes from config (FRONTEND_URL), so the test sets its own value
+        // and does not depend on anyone's .env
+        config(['shop.frontend_url' => 'http://shop.test']);
+
         $customer = $this->makeCustomer(['email' => 'dara@test.com']);
         $staff = $this->makeStaff('order_staff');
         $disabled = $this->makeCustomer(['email' => 'off@test.com', 'is_active' => false]);
@@ -66,7 +70,7 @@ class PasswordResetTest extends TestCase
         $emails = $this->sentEmails();
         $this->assertCount(1, $emails);
         $this->assertSame('dara@test.com', $emails[0]->getTo()[0]->getAddress());
-        $this->assertStringContainsString('http://localhost:4200/reset-password?token=', $emails[0]->getHtmlBody());
+        $this->assertStringContainsString('http://shop.test/reset-password?token=', $emails[0]->getHtmlBody());
         $this->assertDatabaseHas('password_reset_tokens', ['email' => $customer->email]);
         $this->assertDatabaseMissing('password_reset_tokens', ['email' => $staff->email]);
     }

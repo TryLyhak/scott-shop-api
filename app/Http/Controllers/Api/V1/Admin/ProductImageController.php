@@ -7,18 +7,20 @@ use App\Http\Requests\Admin\StoreProductImagesRequest;
 use App\Http\Resources\ProductImageResource;
 use App\Models\Product;
 use App\Models\ProductImage;
+use App\Services\AuditLogger;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Http\JsonResponse;
 
 class ProductImageController extends Controller
 {
     // POST /api/v1/admin/products/{product}/images  (needs the products.update permission)
-    public function store(StoreProductImagesRequest $request, Product $product): JsonResponse
+    public function store(StoreProductImagesRequest $request, AuditLogger $audit, Product $product): JsonResponse
     {
         // The next gallery position, and whether this product already has a main image
         $nextOrder = ($product->images()->max('sort_order') ?? -1) + 1;
-        $hasMain   = $product->images()->where('is_main', true)->exists();
+        $hasMain = $product->images()->where('is_main', true)->exists();
 
         $created = [];
 
@@ -27,22 +29,29 @@ class ProductImageController extends Controller
             $path = $file->store("products/{$product->id}", 'public');
 
             $created[] = $product->images()->create([
-                'path'       => $path,
-                'alt_text'   => $request->input('alt_text'),
-                'is_main'    => ! $hasMain,   // only the very first image becomes the main one
+                'path' => $path,
+                'alt_text' => $request->input('alt_text'),
+                'is_main' => ! $hasMain,   // only the very first image becomes the main one
                 'sort_order' => $nextOrder++,
             ]);
 
             $hasMain = true;
         }
 
+        // The stored file names only (never the uploaded files themselves)
+        $audit->record($request->user(), 'product_image.uploaded', 'Uploaded '.count($created)." image(s) to the product {$product->name}.", $product, [
+            'image_ids' => array_map(fn (ProductImage $image) => $image->id, $created),
+            'paths' => array_map(fn (ProductImage $image) => $image->path, $created),
+        ]);
+
         return response()->json([
-            'message' => count($created) . ' image(s) uploaded successfully',
-            'data'    => ProductImageResource::collection($created),
+            'message' => count($created).' image(s) uploaded successfully',
+            'data' => ProductImageResource::collection($created),
         ], 201);
     }
+
     // PATCH /api/v1/admin/products/{product}/images/{image}/main  (needs products.update)
-    public function setMain(Product $product, ProductImage $image): JsonResponse
+    public function setMain(Request $request, AuditLogger $audit, Product $product, ProductImage $image): JsonResponse
     {
         // The image must belong to the product in the address
         if ($image->product_id !== $product->id) {
@@ -55,20 +64,25 @@ class ProductImageController extends Controller
             $image->update(['is_main' => true]);
         });
 
+        $audit->record($request->user(), 'product_image.main_set', "Chose a new main image for the product {$product->name}.", $product, [
+            'image_id' => $image->id,
+            'path' => $image->path,
+        ]);
+
         return response()->json([
             'message' => 'Main image updated successfully',
-            'data'    => ProductImageResource::collection($product->images()->get()),
+            'data' => ProductImageResource::collection($product->images()->get()),
         ]);
     }
 
     // DELETE /api/v1/admin/products/{product}/images/{image}  (needs products.update)
-    public function destroy(Product $product, ProductImage $image): JsonResponse
+    public function destroy(Request $request, AuditLogger $audit, Product $product, ProductImage $image): JsonResponse
     {
         if ($image->product_id !== $product->id) {
             abort(404);
         }
 
-        $path    = $image->path;
+        $path = $image->path;
         $wasMain = $image->is_main;
 
         $image->delete();
@@ -80,6 +94,11 @@ class ProductImageController extends Controller
         if ($wasMain) {
             $product->images()->first()?->update(['is_main' => true]);
         }
+
+        $audit->record($request->user(), 'product_image.deleted', "Deleted an image of the product {$product->name}.", $product, [
+            'path' => $path,
+            'was_main' => $wasMain,
+        ]);
 
         return response()->json(['message' => 'Image deleted successfully']);
     }

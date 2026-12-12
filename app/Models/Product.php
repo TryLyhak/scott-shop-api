@@ -96,14 +96,59 @@ class Product extends Model
         $productPrice = 'CASE WHEN products.sale_price IS NOT NULL AND products.sale_price < products.price '
             .'THEN products.sale_price ELSE products.price END';
 
-        $variantPrice = 'CASE WHEN v.sale_price IS NOT NULL AND v.sale_price < COALESCE(v.price, products.price) '
-            .'THEN v.sale_price ELSE COALESCE(v.price, products.price) END';
+        // Same rule as ProductVariant: no own price = the product price (with its sale price)
+        $variantPrice = "CASE WHEN v.price IS NULL THEN {$productPrice} "
+            .'WHEN v.sale_price IS NOT NULL AND v.sale_price < v.price THEN v.sale_price ELSE v.price END';
 
         $cheapestVariant = "(SELECT MIN({$variantPrice}) FROM product_variants v "
             .'WHERE v.product_id = products.id AND v.is_active = 1)';
 
         return "(CASE WHEN products.has_variants = 1 THEN COALESCE({$cheapestVariant}, {$productPrice}) "
             ."ELSE {$productPrice} END)";
+    }
+
+    /**
+     * SQL for the stock staff see: a product's own stock, or for a product with options
+     * the total of its ACTIVE options (switched-off options cannot be sold).
+     */
+    public static function totalStockSql(): string
+    {
+        return '(CASE WHEN products.has_variants = 1 THEN COALESCE((SELECT SUM(v.stock_quantity) '
+            .'FROM product_variants v WHERE v.product_id = products.id AND v.is_active = 1), 0) '
+            .'ELSE products.stock_quantity END)';
+    }
+
+    // Adds "total_stock" and "is_low_stock" (same rules as above) to each product of the query
+    public function scopeWithStockSummary(Builder $query): Builder
+    {
+        if ($query->getQuery()->columns === null) {
+            $query->select('products.*');
+        }
+
+        $lowSql = '(CASE WHEN products.has_variants = 1 THEN EXISTS (SELECT 1 FROM product_variants v '
+            .'WHERE v.product_id = products.id AND v.is_active = 1 AND v.stock_quantity <= products.low_stock_threshold) '
+            .'ELSE products.stock_quantity <= products.low_stock_threshold END)';
+
+        return $query->selectRaw(self::totalStockSql().' as total_stock')
+            ->selectRaw($lowSql.' as is_low_stock');
+    }
+
+    /**
+     * Low stock: a simple product at or under its warning level, or a product with
+     * options where ANY active option is at or under the product's warning level.
+     */
+    public function scopeLowStock(Builder $query): Builder
+    {
+        return $query->where(function (Builder $low) {
+            $low->where(fn (Builder $simple) => $simple
+                ->where('has_variants', false)
+                ->whereColumn('stock_quantity', '<=', 'low_stock_threshold'))
+                ->orWhere(fn (Builder $withOptions) => $withOptions
+                    ->where('has_variants', true)
+                    ->whereHas('variants', fn (Builder $variant) => $variant
+                        ->where('is_active', true)
+                        ->whereColumn('product_variants.stock_quantity', '<=', 'products.low_stock_threshold')));
+        });
     }
 
     // The buyable versions of this product (only used when has_variants is true)

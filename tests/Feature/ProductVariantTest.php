@@ -341,11 +341,17 @@ class ProductVariantTest extends TestCase
 
         Sanctum::actingAs($this->makeStaff('product_manager'));
 
+        // A variant without its own price follows the product, so it cannot have its own sale price
+        $this->patchJson($this->variantUrl($product, $variant), ['sale_price' => 15])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('sale_price');
+
         // Sending its own SKU and combination again is not a "duplicate"
         $this->patchJson($this->variantUrl($product, $variant), [
             'sku' => 'OLD',
             'stock_quantity' => 3,
             'is_active' => false,
+            'price' => 20,
             'sale_price' => 15,
             'attribute_value_ids' => [$this->valueId('size', 'M')],
         ])
@@ -483,6 +489,8 @@ class ProductVariantTest extends TestCase
         $product = $this->variantProduct(['price' => 20, 'stock_quantity' => 0]);
         $this->makeVariant($product, [$this->valueId('size', 'M'), $this->valueId('color', 'Red')], [
             'sku' => 'TS-M-RED',
+            // Its own price, so its own sale price counts
+            'price' => 20,
             'sale_price' => 18,
             'stock_quantity' => 12,
         ]);

@@ -28,7 +28,7 @@ class ProductVariantController extends Controller
     // POST /api/v1/admin/products/{product}/variants  (needs products.update)
     public function store(SaveProductVariantRequest $request, Product $product): JsonResponse
     {
-        $variant = $this->variants->create($product, $request->validated());
+        $variant = $this->variants->create($request->user(), $product, $request->validated());
 
         return response()->json([
             'message' => 'Variant created successfully',
@@ -39,7 +39,7 @@ class ProductVariantController extends Controller
     // PATCH /api/v1/admin/products/{product}/variants/{variant}  (needs products.update)
     public function update(SaveProductVariantRequest $request, Product $product, ProductVariant $variant): JsonResponse
     {
-        $variant = $this->variants->update($product, $variant, $request->validated());
+        $variant = $this->variants->update($request->user(), $product, $variant, $request->validated());
 
         return response()->json([
             'message' => 'Variant updated successfully',

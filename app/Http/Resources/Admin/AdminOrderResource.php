@@ -59,6 +59,8 @@ class AdminOrderResource extends JsonResource
                 'product_id' => $item->product_id,
                 'product_name' => $item->product_name,
                 'product_sku' => $item->product_sku,
+                // The options bought, e.g. [{attribute: "Size", value: "M"}, ...] (null for a simple product)
+                'variant_options' => $item->variant_options,
                 'unit_price' => (float) $item->unit_price,
                 'quantity' => $item->quantity,
                 'line_total' => (float) $item->line_total,

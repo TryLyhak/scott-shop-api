@@ -56,10 +56,21 @@ class DeliveryController extends Controller
             $result = $coupons->evaluate($request->user(), $code, $subtotalCents);
             $discountCents = $result['discount_cents'];
 
+            $coupon = $result['coupon'];
+            $maxCents = $coupon->type === 'percent' && $coupon->max_discount !== null
+                ? (int) round((float) $coupon->max_discount * 100)
+                : null;
+
             $discount = [
-                'code' => $result['coupon']->code,
-                'description' => $result['coupon']->description,
+                'code' => $coupon->code,
+                'description' => $coupon->description,
                 'amount' => $discountCents / 100,
+                // "20% off, up to $5": the shop explains the cap (null = no cap)
+                'type' => $coupon->type,
+                'value' => (float) $coupon->value,
+                'max_discount' => $maxCents !== null ? $maxCents / 100 : null,
+                // True when the cap made the discount smaller than the percentage
+                'capped' => $maxCents !== null && $discountCents >= $maxCents,
             ];
         }
 
@@ -67,8 +78,9 @@ class DeliveryController extends Controller
         $eligibleCents = $subtotalCents - $discountCents;
         $points = $loyalty->evaluate($request->user(), $request->integer('redeem_points'), $eligibleCents);
 
-        // Free delivery is judged on the amount left after the coupon (points do not change it)
-        $quote = $delivery->quote($address->province, $eligibleCents);
+        // Free delivery is judged on the subtotal AFTER flash prices and BEFORE the coupon,
+        // so a coupon never takes free delivery away (points do not change it either)
+        $quote = $delivery->quote($address->province, $subtotalCents);
 
         if (! $quote) {
             return response()->json([
