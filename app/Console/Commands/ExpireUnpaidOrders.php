@@ -23,6 +23,8 @@ class ExpireUnpaidOrders extends Command
             ->whereIn('payment_method', config('payments.methods'))
             ->whereNotNull('payment_expires_at')
             ->where('payment_expires_at', '<=', now())
+            // A flagged payment waits for staff: they confirm it by hand, or cancel and refund
+            ->whereDoesntHave('payments', fn ($payments) => $payments->withOpenFlag())
             ->orderBy('id')
             ->limit(200)
             ->pluck('id');

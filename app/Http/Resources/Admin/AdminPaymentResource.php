@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Admin;
 
 use App\Models\PaymentEvent;
+use App\Services\PaymentFlagService;
 use App\Services\RefundService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -53,6 +54,21 @@ class AdminPaymentResource extends JsonResource
                 'name' => $order->user->name,
                 'email' => $order->user->email,
             ] : null,
+            // Paid at the provider but not accepted automatically: a staff member decides
+            'flag' => $this->flagged_at ? [
+                'reason' => $this->flag_reason,
+                'open' => $this->reviewed_at === null,
+                'flagged_at' => $this->flagged_at,
+                'message' => $this->note,
+                'received_amount' => $this->received_amount === null ? null : (float) $this->received_amount,
+                'received_currency' => $this->received_currency,
+                'reviewed_at' => $this->reviewed_at,
+                'reviewed_by' => $this->reviewedBy?->name,
+                'review_action' => $this->review_action,
+                'review_note' => $this->review_note,
+            ] : null,
+            // What can be decided now (the screen also checks the user's permissions)
+            'flag_actions' => PaymentFlagService::actionsFor($this->resource, $order),
             'refund_channel' => RefundService::channelFor($this->resource),
             'refund' => $this->refund ? (new AdminRefundResource($this->refund))->resolve() : null,
             // Only on the detail: the diary of the conversation with the provider (safe fields only)

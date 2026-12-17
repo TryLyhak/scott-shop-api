@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\V1\Admin\DeliveryZoneController as AdminDeliveryZon
 use App\Http\Controllers\Api\V1\Admin\FlashSaleController as AdminFlashSaleController;
 use App\Http\Controllers\Api\V1\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Api\V1\Admin\PaymentController as AdminPaymentController;
+use App\Http\Controllers\Api\V1\Admin\PaymentFlagController;
 use App\Http\Controllers\Api\V1\Admin\PaymentRefundController;
 use App\Http\Controllers\Api\V1\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Api\V1\Admin\ProductImageController;
@@ -211,6 +212,15 @@ Route::prefix('v1')->group(function () {
             ->middleware('permission:payments.view');
         Route::get('/payments/{payment}', [AdminPaymentController::class, 'show'])
             ->middleware('permission:payments.view')
+            ->whereNumber('payment');
+
+        // Flagged payments (paid at the provider but not accepted): staff decide.
+        // Refunding one uses the refund route below.
+        Route::post('/payments/{payment}/review', [PaymentFlagController::class, 'review'])
+            ->middleware('permission:payments.verify')
+            ->whereNumber('payment');
+        Route::post('/payments/{payment}/confirm', [PaymentFlagController::class, 'confirm'])
+            ->middleware('permission:payments.confirm_manual')
             ->whereNumber('payment');
         // Refunds (always the full payment). A PayWay refund is sent by hand, then marked as done.
         Route::post('/payments/{payment}/refund', [PaymentRefundController::class, 'store'])

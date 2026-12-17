@@ -26,6 +26,8 @@ class AdminPaymentIndexRequest extends FormRequest
             'method' => ['nullable', Rule::in(Order::PAYMENT_METHODS)],
             'gateway' => ['nullable', Rule::in(Payment::GATEWAYS)],
             // none = never refunded; awaiting_manual = approved but not sent in PayWay yet
+            // open = flagged and waiting for a staff decision
+            'flag' => ['nullable', Rule::in(['open', 'resolved', 'any'])],
             'refund' => ['nullable', Rule::in(['none', 'any', 'awaiting_manual', 'completed'])],
             // Days in Phnom Penh time (YYYY-MM-DD), on the day the payment was created
             'date_from' => ['nullable', 'date_format:Y-m-d'],

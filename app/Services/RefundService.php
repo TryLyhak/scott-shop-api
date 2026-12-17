@@ -87,6 +87,11 @@ class RefundService
                 $this->fail('payment', __('shop.refund.already'));
             }
 
+            // Money the provider received but we did not accept (flagged): cases F and G
+            if ($payment->hasOpenFlag()) {
+                return $this->refundFlaggedLocked($staff, $order, $payment, $reason);
+            }
+
             // Never refund money we did not receive
             if ($payment->status !== 'paid' || $order->payment_status !== 'paid') {
                 $this->fail('payment', __('shop.refund.not_paid'));
@@ -171,6 +176,79 @@ class RefundService
 
             return $refund;
         });
+    }
+
+    /**
+     * Refunds a FLAGGED payment (paid at the provider, never accepted by us). The order must be locked.
+     *  - F: the order was already cancelled (money came after the cancel): only the refund is recorded,
+     *       the stock, coupon and points were already given back by the cancel.
+     *  - G: the order still waits for its payment (wrong amount or currency): the order is cancelled
+     *       first (stock back, coupon freed, points used given back), then the refund is recorded.
+     * The money that ARRIVED is refunded (the provider's amount and currency when it told us).
+     */
+    private function refundFlaggedLocked(User $staff, Order $order, Payment $payment, string $reason): Refund
+    {
+        if (! in_array('refund', PaymentFlagService::actionsFor($payment, $order), true)) {
+            $this->fail('payment', __('shop.refund.not_possible', ['status' => $order->status]));
+        }
+
+        $from = $order->status;
+        $cancelsOrder = $from === 'pending';
+        if ($cancelsOrder) {
+            $this->orders->cancelLocked($order, 'Refund: '.$reason, $staff->id, 'order_cancelled');
+        }
+
+        $channel = self::channelFor($payment);
+        $done = $channel !== 'payway_manual';
+        $moneyStatus = $done ? 'refunded' : 'refund_pending';
+        // The provider's own figures when it gave both; otherwise what we asked for
+        $knowsReceived = $payment->received_amount !== null && $payment->received_currency !== null;
+        $amount = $knowsReceived ? $payment->received_amount : $payment->amount;
+        $currency = $knowsReceived ? $payment->received_currency : ($payment->currency ?? 'USD');
+
+        $refund = Refund::create([
+            'payment_id' => $payment->id,
+            'order_id' => $order->id,
+            'amount' => $amount,
+            'currency' => $currency,
+            'channel' => $channel,
+            'status' => $done ? 'completed' : 'awaiting_manual',
+            'reason' => $reason,
+            'restocked' => $cancelsOrder,
+            'created_by' => $staff->id,
+            'completed_by' => $done ? $staff->id : null,
+            'completed_at' => $done ? now() : null,
+        ]);
+
+        $payment->update(['status' => $moneyStatus]);
+        PaymentFlagService::closeFlag($payment, $staff, 'refunded', $reason);
+        $order->update(['payment_status' => $moneyStatus]);
+
+        $money = number_format((float) $amount, 2).' '.$currency;
+        $this->audit->record(
+            $staff,
+            'payment.refunded',
+            $done
+                ? "Refunded {$money} of a flagged payment for order {$order->order_number} ({$channel})."
+                : "Approved a refund of {$money} of a flagged payment for order {$order->order_number}. It must still be sent in the PayWay portal.",
+            $payment,
+            [
+                'order_number' => $order->order_number,
+                'amount' => (float) $amount,
+                'currency' => $currency,
+                'channel' => $channel,
+                'status' => $refund->status,
+                'order_from' => $from,
+                'order_to' => $order->status,
+                'restocked' => $cancelsOrder,
+                'flag_reason' => $payment->flag_reason,
+                'reason' => $reason,
+            ],
+        );
+
+        $order->user->notify(new RefundUpdated($order, $refund, $done ? 'completed' : 'approved'));
+
+        return $refund;
     }
 
     /**

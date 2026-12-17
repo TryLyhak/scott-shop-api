@@ -57,36 +57,54 @@ class PaymentConfirmationService
                 ]);
             }
 
-            // A transaction number can only ever pay one payment
-            $used = Payment::where('method', $payment->method)
-                ->where('provider_reference', $providerReference)
-                ->where('id', '!=', $payment->id)
-                ->exists();
-
-            if ($used) {
+            // A flagged payment is never confirmed automatically, even if a later answer looks
+            // right: a staff member decides (confirm by hand, or refund)
+            if ($payment->flagged_at !== null) {
                 throw ValidationException::withMessages([
-                    'provider_reference' => [__('shop.payment.reference_used')],
+                    'payment' => [__('shop.payment.flagged')],
                 ]);
             }
 
-            $payment->update([
-                'status' => 'paid',
-                'paid_at' => now(),
-                'provider_reference' => $providerReference,
-            ]);
-
-            // The order no longer expires, because it is paid
-            $order->update([
-                'payment_status' => 'paid',
-                'payment_expires_at' => null,
-            ]);
-
-            // Notifications. This line is only reached the FIRST time a payment is confirmed:
-            // a repeated confirmation returned early above, so it never notifies twice.
-            $order->user->notify(new PaymentConfirmed($order, $payment->method));
-            app(NotificationService::class)->toStaffWith('payments.view', new PaymentReceivedForStaff($order, $payment->method));
+            $this->markPaidLocked($order, $payment, $providerReference);
 
             return [$payment, false];
         });
+    }
+
+    /**
+     * The last step of every confirmation: marks the payment and the order as paid and tells
+     * the customer and the staff. The caller has locked the order, then the payment, and checked
+     * the status and the amount. Also used by staff confirming a flagged payment by hand.
+     */
+    public function markPaidLocked(Order $order, Payment $payment, ?string $providerReference): void
+    {
+        // A transaction number can only ever pay one payment
+        $used = $providerReference !== null && Payment::where('method', $payment->method)
+            ->where('provider_reference', $providerReference)
+            ->where('id', '!=', $payment->id)
+            ->exists();
+
+        if ($used) {
+            throw ValidationException::withMessages([
+                'provider_reference' => [__('shop.payment.reference_used')],
+            ]);
+        }
+
+        $payment->update([
+            'status' => 'paid',
+            'paid_at' => now(),
+            'provider_reference' => $providerReference,
+        ]);
+
+        // The order no longer expires, because it is paid
+        $order->update([
+            'payment_status' => 'paid',
+            'payment_expires_at' => null,
+        ]);
+
+        // Notifications. Reached only the FIRST time a payment is confirmed:
+        // a repeated confirmation returns early, so it never notifies twice.
+        $order->user->notify(new PaymentConfirmed($order, $payment->method));
+        app(NotificationService::class)->toStaffWith('payments.view', new PaymentReceivedForStaff($order, $payment->method));
     }
 }

@@ -89,6 +89,12 @@ class AdminOrderResource extends JsonResource
                 'gateway' => $payment->gateway,
                 // How a refund would send the money back: simulated, cash or payway_manual
                 'refund_channel' => RefundService::channelFor($payment),
+                // Paid at the provider but not accepted: decided on the payment's own page
+                'flag' => $payment->flagged_at ? [
+                    'reason' => $payment->flag_reason,
+                    'open' => $payment->reviewed_at === null,
+                    'review_action' => $payment->review_action,
+                ] : null,
                 'can_refund' => $payment->status === 'paid'
                     && $payment->refund === null
                     && RefundService::plan($this->resource) !== null,

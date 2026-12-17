@@ -3,7 +3,9 @@
 namespace App\Services;
 
 use App\Models\Payment;
+use App\Notifications\PaymentFlaggedForStaff;
 use App\Payments\PaymentManager;
+use App\Payments\ProviderStatus;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
@@ -52,7 +54,7 @@ class PaymentVerificationService
         }
 
         if ($payment->status === 'cancelled') {
-            $this->flag($payment, 'Paid at the provider AFTER the order was cancelled. Check it and refund the customer.');
+            $this->flag($payment, $result, 'paid_after_cancel', 'Paid at the provider AFTER the order was cancelled. Check it and refund the customer.');
 
             return $payment->fresh();
         }
@@ -60,14 +62,19 @@ class PaymentVerificationService
         // The money must arrive in our currency: a different or missing one is not accepted automatically
         $expectedCurrency = strtoupper($payment->currency ?? 'USD');
         if (strtoupper((string) $result->currency) !== $expectedCurrency) {
-            $this->flag($payment, 'Paid at the provider in "'.($result->currency ?: 'no currency').'" instead of '.$expectedCurrency.'. Not accepted: check it and refund the customer.');
+            $this->flag($payment, $result, 'wrong_currency', 'Paid at the provider in "'.($result->currency ?: 'no currency').'" instead of '.$expectedCurrency.'. Not accepted: check it and refund the customer.');
 
             return $payment->fresh();
         }
 
         if ($result->amountCents === null) {
-            $this->flag($payment, 'Paid at the provider, but without an amount. Not accepted: check it by hand.');
+            $this->flag($payment, $result, 'no_amount', 'Paid at the provider, but without an amount. Not accepted: check it by hand.');
 
+            return $payment->fresh();
+        }
+
+        // Flagged before: a staff member decides, even if this answer looks right now
+        if ($payment->flagged_at !== null) {
             return $payment->fresh();
         }
 
@@ -80,7 +87,13 @@ class PaymentVerificationService
             );
         } catch (ValidationException $e) {
             // e.g. a different amount, or the order was cancelled a moment ago
-            $this->flag($payment, 'Paid at the provider but not accepted: '.collect($e->errors())->flatten()->first().' Check it and refund the customer.');
+            $errors = $e->errors();
+            $reason = match (true) {
+                isset($errors['amount']) => 'amount_mismatch',
+                isset($errors['order']) => 'paid_after_cancel',
+                default => 'not_accepted',
+            };
+            $this->flag($payment, $result, $reason, 'Paid at the provider but not accepted: '.collect($errors)->flatten()->first().' Check it and refund the customer.');
         }
 
         return $payment->fresh();
@@ -101,6 +114,12 @@ class PaymentVerificationService
             return false;
         }
 
+        // Money arrived but was not accepted: the order waits for a staff decision
+        // (confirm by hand, or cancel and refund). The expiry job must not decide for them.
+        if ($payment->hasOpenFlag()) {
+            return false;
+        }
+
         if ($closed) {
             return true;
         }
@@ -111,15 +130,39 @@ class PaymentVerificationService
         return $expiresAt === null || $expiresAt->lt(now()->subHour());
     }
 
-    // Money we could not accept automatically: written on the payment for the staff, and logged
-    private function flag(Payment $payment, string $message): void
+    /**
+     * Money we could not accept automatically. The payment stays UNPAID (never marked paid here):
+     * it is flagged for the staff, who decide on the admin Payments page.
+     * The first flag notifies the staff with payments.verify, exactly once.
+     */
+    private function flag(Payment $payment, ProviderStatus $result, string $reason, string $message): void
     {
         if ($payment->note === $message) {
             return; // already flagged (the order page asks again every few seconds)
         }
 
-        $payment->update(['note' => $message]);
+        $received = [
+            'flag_reason' => $reason,
+            'received_amount' => $result->amountCents === null ? null : $result->amountCents / 100,
+            'received_currency' => $result->currency ? mb_substr(strtoupper($result->currency), 0, 3) : null,
+            'received_reference' => $result->providerReference ? mb_substr($result->providerReference, 0, 100) : null,
+        ];
+
+        // Only one request can set flagged_at (two polls at the same moment cannot both notify)
+        $isFirstFlag = Payment::whereKey($payment->id)
+            ->whereNull('flagged_at')
+            ->update([...$received, 'flagged_at' => now(), 'note' => $message, 'updated_at' => now()]) === 1;
+
+        if (! $isFirstFlag) {
+            // Flagged before: keep the newest details while staff have not decided yet
+            $payment->update($payment->hasOpenFlag() ? [...$received, 'note' => $message] : ['note' => $message]);
+        }
+
         $payment->events()->create(['type' => 'refused', 'result' => 'needs staff', 'data' => ['message' => $message]]);
         Log::warning("Payment {$payment->merchant_reference}: {$message}");
+
+        if ($isFirstFlag) {
+            app(NotificationService::class)->toStaffWith('payments.verify', new PaymentFlaggedForStaff($payment->fresh('order')));
+        }
     }
 }

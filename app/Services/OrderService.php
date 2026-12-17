@@ -238,7 +238,9 @@ class OrderService
     // Cancels an order that is already locked: puts the stock back and closes its payments.
     // The callers check the order's status AFTER locking it, so this runs once per order:
     // the stock can never come back twice. $stockReason: order_cancelled or order_expired.
-    private function cancelLocked(Order $order, string $note, ?int $changedBy, string $stockReason): void
+    // Cancels a locked order: stock back, coupon freed, points used given back, payments cancelled.
+    // Public for RefundService (refunding a flagged payment of an order that waits for payment).
+    public function cancelLocked(Order $order, string $note, ?int $changedBy, string $stockReason): void
     {
         $from = $order->status;
 

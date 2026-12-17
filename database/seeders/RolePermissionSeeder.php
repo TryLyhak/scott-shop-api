@@ -37,6 +37,8 @@ class RolePermissionSeeder extends Seeder
             'payments.view' => ['payments', 'View payments'],
             'payments.verify' => ['payments', 'Verify payments'],
             'payments.refund' => ['payments', 'Refund payments'],
+            // Only super_admin (it gets every permission): mark a flagged payment as paid by hand
+            'payments.confirm_manual' => ['payments', 'Confirm a flagged payment by hand'],
 
             'promotions.manage' => ['promotions', 'Manage coupons and campaigns'],
             'reports.view' => ['reports', 'View reports'],

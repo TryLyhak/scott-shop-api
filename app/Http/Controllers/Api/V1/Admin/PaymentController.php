@@ -22,6 +22,7 @@ class PaymentController extends Controller
             'order:id,order_number,status,payment_status,user_id',
             'order.user:id,name,email',
             'confirmedBy:id,name',
+            'reviewedBy:id,name',
             'refund.createdBy:id,name',
             'refund.completedBy:id,name',
         ]);
@@ -45,6 +46,14 @@ class PaymentController extends Controller
                 $query->where($field, $filters[$field]);
             }
         }
+
+        // open = flagged and waiting for a staff decision; resolved = decided; any = ever flagged
+        match ($filters['flag'] ?? null) {
+            'open' => $query->withOpenFlag(),
+            'resolved' => $query->whereNotNull('flagged_at')->whereNotNull('reviewed_at'),
+            'any' => $query->whereNotNull('flagged_at'),
+            default => null,
+        };
 
         match ($filters['refund'] ?? null) {
             'none' => $query->doesntHave('refund'),
@@ -73,6 +82,8 @@ class PaymentController extends Controller
             ->additional(['meta' => [
                 // Refunds approved but not sent in the PayWay portal yet: shown as a reminder on the page
                 'awaiting_refunds' => Refund::where('status', 'awaiting_manual')->count(),
+                // Flagged payments nobody decided on yet: shown as a warning on the page
+                'open_flags' => Payment::withOpenFlag()->count(),
             ]]);
     }
 
@@ -83,6 +94,7 @@ class PaymentController extends Controller
             'order:id,order_number,status,payment_status,user_id',
             'order.user:id,name,email',
             'confirmedBy:id,name',
+            'reviewedBy:id,name',
             'refund.createdBy:id,name',
             'refund.completedBy:id,name',
             // The newest message first: a waiting payment can have many status checks

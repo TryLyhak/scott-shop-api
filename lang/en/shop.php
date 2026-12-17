@@ -91,6 +91,14 @@ return [
         'order_cancelled' => 'This order was cancelled, so the payment cannot be applied to it.',
         'amount_mismatch' => 'The amount does not match the payment.',
         'reference_used' => 'This transaction number was already used.',
+        'flagged' => 'This payment was flagged for checking: a staff member must decide.',
+    ],
+
+    'flag' => [
+        'not_open' => 'This payment has no open flag. Reload the page.',
+        'cannot_confirm' => 'This payment cannot be confirmed by hand: its order no longer waits for a payment, or the money came after the order was cancelled.',
+        'reviewed' => 'Marked as reviewed.',
+        'confirmed' => 'Payment confirmed by hand. The order is now paid.',
     ],
 
     'refund' => [
