@@ -32,7 +32,11 @@ class SaveProductVariantRequest extends FormRequest
             // Empty price = the variant uses the product price
             'price' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:99999999.99'],
             'sale_price' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:99999999.99'],
-            'stock_quantity' => ['sometimes', 'required', 'integer', 'min:0', 'max:1000000'],
+            // Stock is set once, when the option is created. After that it changes only
+            // through "Adjust stock" (with a reason), so every change is in the stock history.
+            'stock_quantity' => $creating
+                ? ['sometimes', 'required', 'integer', 'min:0', 'max:1000000']
+                : ['prohibited'],
             'is_active' => ['sometimes', 'required', 'boolean'],
             // The combination, e.g. [id of "M", id of "Red"]
             'attribute_value_ids' => [$creating ? 'required' : 'sometimes', 'required', 'array', 'min:1', 'max:5'],
@@ -45,6 +49,7 @@ class SaveProductVariantRequest extends FormRequest
         return [
             'attribute_value_ids.*.exists' => 'One of the chosen attribute values does not exist.',
             'attribute_value_ids.*.distinct' => 'The same attribute value was chosen twice.',
+            'stock_quantity.prohibited' => __('shop.stock.read_only'),
         ];
     }
 }

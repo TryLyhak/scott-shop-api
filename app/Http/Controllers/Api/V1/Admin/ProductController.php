@@ -10,6 +10,7 @@ use App\Http\Resources\Admin\AdminProductResource;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\StockService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -83,6 +84,12 @@ class ProductController extends Controller
 
         $product = Product::create($data);
         $product->refresh(); // to get the category and images relationships loaded
+
+        // The starting stock is the first row of the stock history (products with options
+        // keep their stock on the options, which write their own first row)
+        if (! $product->has_variants) {
+            app(StockService::class)->recordStart($product, null, $request->user());
+        }
 
         $audit->record(
             $request->user(),

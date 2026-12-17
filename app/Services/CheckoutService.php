@@ -28,6 +28,7 @@ class CheckoutService
         private FlashSaleService $flashSales,
         private LoyaltyService $loyalty,
         private NotificationService $notifications,
+        private StockService $stock,
     ) {}
 
     // Returns [order, created]. "created" is false when this exact checkout was already processed.
@@ -245,11 +246,8 @@ class CheckoutService
                 // VARIANT: the stock of a variant line comes from the variant
                 $stockBefore = $variant ? $variant->stock_quantity : $product->stock_quantity;
 
-                if ($variant) {
-                    $variant->decrement('stock_quantity', $quantity);
-                } else {
-                    $product->decrement('stock_quantity', $quantity);
-                }
+                // The rows are locked above; this also writes the stock history
+                $this->stock->change($product, $variant, -$quantity, 'order_placed', $order);
 
                 // LOW STOCK: warn staff only when THIS order pushes the stock over the line
                 // (it was above the threshold, now it is at or below it). An item that was

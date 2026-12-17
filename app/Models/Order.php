@@ -27,6 +27,7 @@ class Order extends Model
         'paid',
         'failed',
         'cancelled',
+        'refund_pending', // a refund was approved; staff still have to send the money by hand (PayWay)
         'refunded',
     ];
 
@@ -102,6 +103,12 @@ class Order extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class);
+    }
+
+    // The refunds of this order's payments
+    public function refunds(): HasMany
+    {
+        return $this->hasMany(Refund::class);
     }
 
     // The points rows of this order (earned, redeemed, refunded, reversed)

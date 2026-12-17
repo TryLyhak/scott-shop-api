@@ -45,7 +45,7 @@ class OrderService
                 ]);
             }
 
-            $this->cancelLocked($order, 'Cancelled by the customer', null);
+            $this->cancelLocked($order, 'Cancelled by the customer', null, 'order_cancelled');
 
             return $order->load(['items', 'statusHistories', 'payments']);
         });
@@ -81,7 +81,7 @@ class OrderService
                 }
 
                 $from = $order->status;
-                $this->cancelLocked($order, $note ?: 'Cancelled by staff', $staff->id);
+                $this->cancelLocked($order, $note ?: 'Cancelled by staff', $staff->id, 'order_cancelled');
                 $this->auditStatusChange($staff, $order, $from, 'cancelled', $note);
 
                 // NOTIFY the customer that the store cancelled their order
@@ -226,7 +226,7 @@ class OrderService
                 return false;
             }
 
-            $this->cancelLocked($order, 'Payment window expired', null);
+            $this->cancelLocked($order, 'Payment window expired', null, 'order_expired');
 
             // NOTIFY the customer: cancelled, because the payment did not arrive in time
             $order->user->notify(new OrderStatusChanged($order, 'cancelled', 'expired'));
@@ -235,35 +235,14 @@ class OrderService
         });
     }
 
-    // Cancels an order that is already locked: puts the stock back and closes its payments
-    private function cancelLocked(Order $order, string $note, ?int $changedBy): void
+    // Cancels an order that is already locked: puts the stock back and closes its payments.
+    // The callers check the order's status AFTER locking it, so this runs once per order:
+    // the stock can never come back twice. $stockReason: order_cancelled or order_expired.
+    private function cancelLocked(Order $order, string $note, ?int $changedBy, string $stockReason): void
     {
         $from = $order->status;
 
-        // Lock the product rows, then the variant rows, each in id order (avoids deadlocks).
-        // Checkout locks in the same order.
-        $items = $order->items()->get();
-        $products = Product::whereIn('id', $items->pluck('product_id'))
-            ->orderBy('id')
-            ->lockForUpdate()
-            ->get()
-            ->keyBy('id');
-
-        $variants = ProductVariant::whereIn('id', $items->pluck('variant_id')->filter())
-            ->orderBy('id')
-            ->lockForUpdate()
-            ->get()
-            ->keyBy('id');
-
-        foreach ($items as $item) {
-            if ($item->variant_options !== null) {
-                // A variant line: the stock goes back to the variant.
-                // If the variant was deleted since, there is nothing to put it back to.
-                $variants->get($item->variant_id)?->increment('stock_quantity', $item->quantity);
-            } else {
-                $products->get($item->product_id)?->increment('stock_quantity', $item->quantity);
-            }
-        }
+        $this->restockLocked($order, $stockReason, $changedBy ? User::find($changedBy) : null);
 
         $order->update([
             'status' => 'cancelled',
@@ -288,9 +267,56 @@ class OrderService
         ]);
     }
 
+    // Puts every item of an order back in stock. The order must already be locked by the caller,
+    // and the caller makes sure this runs only once per order (so stock never comes back twice).
+    // $stockReason: order_cancelled, order_expired or refund_restock.
+    public function restockLocked(Order $order, string $stockReason, ?User $staff): void
+    {
+        // Lock the product rows, then the variant rows, each in id order (avoids deadlocks).
+        // Checkout locks in the same order.
+        $items = $order->items()->get();
+        $products = Product::whereIn('id', $items->pluck('product_id'))
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('id');
+
+        $variants = ProductVariant::whereIn('id', $items->pluck('variant_id')->filter())
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('id');
+
+        $stock = app(StockService::class);
+
+        foreach ($items as $item) {
+            $product = $products->get($item->product_id);
+            // A variant line: the stock goes back to the variant.
+            // If the product or variant was deleted since, there is nothing to put it back to.
+            $variant = $item->variant_options !== null ? $variants->get($item->variant_id) : null;
+            if (! $product || ($item->variant_options !== null && ! $variant)) {
+                continue;
+            }
+
+            // Also writes the stock history row, linked to this order
+            $stock->change($product, $variant, $item->quantity, $stockReason, $order, $staff);
+        }
+    }
+
+    // Everything the admin order page needs (also used by the order controller and refunds)
+    public const ADMIN_DETAILS = [
+        'user',
+        'items',
+        'statusHistories.changedBy',
+        'payments.confirmedBy',
+        'payments.refund.createdBy',
+        'payments.refund.completedBy',
+        'loyaltyTransactions',
+    ];
+
     // Everything the admin screens need to show one order
     private function withDetails(Order $order): Order
     {
-        return $order->load(['user', 'items', 'statusHistories.changedBy', 'payments.confirmedBy', 'loyaltyTransactions']);
+        return $order->load(self::ADMIN_DETAILS);
     }
 }

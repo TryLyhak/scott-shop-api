@@ -349,14 +349,13 @@ class ProductVariantTest extends TestCase
         // Sending its own SKU and combination again is not a "duplicate"
         $this->patchJson($this->variantUrl($product, $variant), [
             'sku' => 'OLD',
-            'stock_quantity' => 3,
             'is_active' => false,
             'price' => 20,
             'sale_price' => 15,
             'attribute_value_ids' => [$this->valueId('size', 'M')],
         ])
             ->assertOk()
-            ->assertJsonPath('data.stock_quantity', 3)
+            ->assertJsonPath('data.stock_quantity', 10) // unchanged: stock is not edited here
             ->assertJsonPath('data.is_active', false)
             ->assertJsonPath('data.current_price', 15);
 
@@ -403,7 +402,7 @@ class ProductVariantTest extends TestCase
 
         Sanctum::actingAs($this->makeStaff('product_manager'));
 
-        $this->patchJson($this->variantUrl($other, $variant), ['stock_quantity' => 0])->assertNotFound();
+        $this->patchJson($this->variantUrl($other, $variant), ['is_active' => false])->assertNotFound();
         $this->deleteJson($this->variantUrl($other, $variant))->assertNotFound();
 
         $this->assertDatabaseHas('product_variants', ['id' => $variant->id, 'stock_quantity' => 10]);

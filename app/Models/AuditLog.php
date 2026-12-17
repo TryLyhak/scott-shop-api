@@ -15,6 +15,7 @@ class AuditLog extends Model
         'product' => ['product.', 'product_variant.', 'product_image.'],
         'category' => ['category.'],
         'order' => ['order.'],
+        'payment' => ['payment.'],
         'coupon' => ['coupon.'],
         'flash_sale' => ['flash_sale.'],
         'loyalty' => ['loyalty.'],
@@ -23,6 +24,7 @@ class AuditLog extends Model
         'review' => ['review.'],
         'chat' => ['chat.'],
         'delivery_zone' => ['delivery_zone.'],
+        'stock' => ['stock.'],
         'system' => ['system.'],
     ];
 

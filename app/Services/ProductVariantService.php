@@ -42,6 +42,8 @@ class ProductVariantService
             $variant->values()->sync($valueIds);
 
             $variant->load('values');
+            // The starting stock is the first row of this option's stock history
+            app(StockService::class)->recordStart($product, $variant, $actor);
             $this->audit->record($actor, 'product_variant.created', "Added the variant {$variant->sku} ({$variant->label()}) to the product {$product->name}.", $product, [
                 'variant_id' => $variant->id,
                 'sku' => $variant->sku,

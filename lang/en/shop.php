@@ -93,6 +93,17 @@ return [
         'reference_used' => 'This transaction number was already used.',
     ],
 
+    'refund' => [
+        'already' => 'This payment was already refunded.',
+        'not_paid' => 'Only a paid payment can be refunded.',
+        'not_possible' => 'A :status order cannot be refunded here.',
+        'none' => 'This payment has no refund to complete.',
+        'already_completed' => 'This refund was already marked as sent.',
+        'done' => 'Refund done.',
+        'approved' => 'Refund approved. Send it in the PayWay portal, then mark it as sent.',
+        'completed' => 'Refund marked as sent.',
+    ],
+
     'review' => [
         'not_delivered' => 'You can review a product only after an order with it has been delivered.',
         'already_reviewed' => 'You have already reviewed this product. You can edit your review instead.',
@@ -100,6 +111,16 @@ return [
         'updated' => 'Your review was updated and will appear again after it has been approved.',
         'deleted' => 'Your review was deleted.',
         'anonymous' => 'Customer',
+    ],
+
+    'stock' => [
+        'read_only' => 'The stock cannot be changed here. Use "Adjust stock", so the change and its reason are kept in the stock history.',
+        'below_zero' => 'The stock cannot go below 0 (there are :quantity now).',
+        'changed' => 'The stock changed in the meantime: there are :quantity now. Check it and try again.',
+        'choose_option' => 'This product has options: choose the option whose stock you want to change.',
+        'unknown_option' => 'This option does not belong to the product.',
+        'no_options' => 'This product has no options.',
+        'adjusted' => 'Stock updated.',
     ],
 
     'wishlist' => [

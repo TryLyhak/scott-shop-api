@@ -5,9 +5,16 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Payment extends Model
 {
+    // refund_pending: a refund was approved, but staff still have to send it in the PayWay portal
+    public const STATUSES = ['pending', 'processing', 'paid', 'failed', 'cancelled', 'refund_pending', 'refunded'];
+
+    // Who handled an online payment: the pretend bank, or ABA PayWay (cash on delivery has none)
+    public const GATEWAYS = ['simulated', 'payway'];
+
     protected $fillable = [
         'order_id',
         'method',
@@ -47,6 +54,12 @@ class Payment extends Model
     public function confirmedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'confirmed_by');
+    }
+
+    // The refund of this payment, if any (never more than one)
+    public function refund(): HasOne
+    {
+        return $this->hasOne(Refund::class);
     }
 
     // Every conversation with the payment provider about this payment

@@ -21,35 +21,44 @@ class UpdateProductRequest extends FormRequest
 
         return [
             // "sometimes" = only checked when the field is actually sent (partial update)
-            'category_id'         => ['sometimes', 'required', 'integer', 'exists:categories,id'],
-            'name'                => ['sometimes', 'required', 'string', 'max:255'],
-            'name_km'             => ['sometimes', 'nullable', 'string', 'max:255'],
-            'slug'                => [
+            'category_id' => ['sometimes', 'required', 'integer', 'exists:categories,id'],
+            'name' => ['sometimes', 'required', 'string', 'max:255'],
+            'name_km' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'slug' => [
                 'sometimes',
                 'required',
                 'string',
                 'max:255',
                 'alpha_dash',
-                Rule::unique('products', 'slug')->ignore($product)
+                Rule::unique('products', 'slug')->ignore($product),
             ],
-            'description'         => ['sometimes', 'nullable', 'string'],
-            'description_km'      => ['sometimes', 'nullable', 'string'],
-            'brand'               => ['sometimes', 'nullable', 'string', 'max:255'],
-            'price'               => ['sometimes', 'required', 'numeric', 'min:0', 'max:99999999.99'],
-            'sale_price'          => ['sometimes', 'nullable', 'numeric', 'min:0'],
-            'sku'                 => [
+            'description' => ['sometimes', 'nullable', 'string'],
+            'description_km' => ['sometimes', 'nullable', 'string'],
+            'brand' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'price' => ['sometimes', 'required', 'numeric', 'min:0', 'max:99999999.99'],
+            'sale_price' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'sku' => [
                 'sometimes',
                 'nullable',
                 'string',
                 'max:255',
-                Rule::unique('products', 'sku')->ignore($product)
+                Rule::unique('products', 'sku')->ignore($product),
             ],
-            'stock_quantity'      => ['sometimes', 'required', 'integer', 'min:0'],
+            // Stock is set when the product is created. After that it changes only through
+            // "Adjust stock" (with a reason), so every change is in the stock history.
+            'stock_quantity' => ['prohibited'],
             'low_stock_threshold' => ['sometimes', 'required', 'integer', 'min:0'],
-            'is_featured'         => ['sometimes', 'required', 'boolean'],
+            'is_featured' => ['sometimes', 'required', 'boolean'],
             // true = price and stock live on the variants
-            'has_variants'        => ['sometimes', 'required', 'boolean'],
-            'status'              => ['sometimes', 'required', 'in:draft,active,archived'],
+            'has_variants' => ['sometimes', 'required', 'boolean'],
+            'status' => ['sometimes', 'required', 'in:draft,active,archived'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'stock_quantity.prohibited' => __('shop.stock.read_only'),
         ];
     }
 
@@ -60,7 +69,7 @@ class UpdateProductRequest extends FormRequest
             $product = $this->route('product');
 
             // Use the value from the request if sent, otherwise the saved value
-            $price     = $this->has('price') ? $this->input('price') : $product->price;
+            $price = $this->has('price') ? $this->input('price') : $product->price;
             $salePrice = $this->has('sale_price') ? $this->input('sale_price') : $product->sale_price;
 
             if ($salePrice !== null && $price !== null && (float) $salePrice >= (float) $price) {

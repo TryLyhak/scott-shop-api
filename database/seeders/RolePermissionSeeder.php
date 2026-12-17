@@ -24,6 +24,7 @@ class RolePermissionSeeder extends Seeder
 
             'inventory.view' => ['inventory', 'View inventory'],
             'inventory.update' => ['inventory', 'Update stock'],
+            'inventory.adjust' => ['inventory', 'Adjust stock with a reason'],
 
             'orders.view' => ['orders', 'View orders'],
             'orders.update_status' => ['orders', 'Update order status'],
@@ -79,6 +80,7 @@ class RolePermissionSeeder extends Seeder
                     'categories.delete',
                     'inventory.view',
                     'inventory.update',
+                    'inventory.adjust',
                     'orders.view',
                     'orders.update_status',
                     'orders.cancel',
@@ -108,6 +110,7 @@ class RolePermissionSeeder extends Seeder
                     'categories.delete',
                     'inventory.view',
                     'inventory.update',
+                    'inventory.adjust',
                 ],
             ],
             'order_staff' => [

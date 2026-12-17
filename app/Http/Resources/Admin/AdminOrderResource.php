@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Admin;
 
 use App\Services\OrderService;
+use App\Services\RefundService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -35,6 +36,9 @@ class AdminOrderResource extends JsonResource
             'can_record_cod_payment' => $this->payment_method === 'cod'
                 && $this->payment_status === 'pending'
                 && in_array($this->status, ['shipped', 'delivered'], true),
+            // What a refund would do (null = no refund possible): the order's new status,
+            // and whether the stock comes back automatically or staff choose (with the default)
+            'refund_plan' => RefundService::plan($this->resource),
 
             'customer' => $this->whenLoaded('user', fn () => [
                 'id' => $this->user->id,
@@ -82,6 +86,13 @@ class AdminOrderResource extends JsonResource
                 'paid_at' => $payment->paid_at,
                 'confirmed_by' => $payment->confirmedBy?->name,
                 'note' => $payment->note,
+                'gateway' => $payment->gateway,
+                // How a refund would send the money back: simulated, cash or payway_manual
+                'refund_channel' => RefundService::channelFor($payment),
+                'can_refund' => $payment->status === 'paid'
+                    && $payment->refund === null
+                    && RefundService::plan($this->resource) !== null,
+                'refund' => $payment->refund ? (new AdminRefundResource($payment->refund))->resolve() : null,
             ])->values()),
             'created_at' => $this->created_at,
         ];

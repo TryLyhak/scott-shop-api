@@ -13,12 +13,15 @@ use App\Http\Controllers\Api\V1\Admin\DashboardController;
 use App\Http\Controllers\Api\V1\Admin\DeliveryZoneController as AdminDeliveryZoneController;
 use App\Http\Controllers\Api\V1\Admin\FlashSaleController as AdminFlashSaleController;
 use App\Http\Controllers\Api\V1\Admin\OrderController as AdminOrderController;
+use App\Http\Controllers\Api\V1\Admin\PaymentController as AdminPaymentController;
+use App\Http\Controllers\Api\V1\Admin\PaymentRefundController;
 use App\Http\Controllers\Api\V1\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Api\V1\Admin\ProductImageController;
 use App\Http\Controllers\Api\V1\Admin\ProductVariantController;
 use App\Http\Controllers\Api\V1\Admin\ReviewController as AdminReviewController;
 use App\Http\Controllers\Api\V1\Admin\RoleController;
 use App\Http\Controllers\Api\V1\Admin\StaffController;
+use App\Http\Controllers\Api\V1\Admin\StockMovementController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CartController;
 use App\Http\Controllers\Api\V1\CategoryController;
@@ -203,6 +206,19 @@ Route::prefix('v1')->group(function () {
         Route::post('/orders/{order}/payments/cod', [AdminOrderController::class, 'recordCodPayment'])
             ->middleware('permission:payments.verify')
             ->whereNumber('order');
+        // Every payment, with its refund and (on the detail) the diary of the provider conversation
+        Route::get('/payments', [AdminPaymentController::class, 'index'])
+            ->middleware('permission:payments.view');
+        Route::get('/payments/{payment}', [AdminPaymentController::class, 'show'])
+            ->middleware('permission:payments.view')
+            ->whereNumber('payment');
+        // Refunds (always the full payment). A PayWay refund is sent by hand, then marked as done.
+        Route::post('/payments/{payment}/refund', [PaymentRefundController::class, 'store'])
+            ->middleware('permission:payments.refund')
+            ->whereNumber('payment');
+        Route::post('/payments/{payment}/refund/complete', [PaymentRefundController::class, 'complete'])
+            ->middleware('permission:payments.refund')
+            ->whereNumber('payment');
         Route::get('/dashboard', [DashboardController::class, 'index'])
             ->middleware('permission:reports.view');
         Route::get('/categories', [AdminCategoryController::class, 'index'])
@@ -248,6 +264,12 @@ Route::prefix('v1')->group(function () {
         Route::get('/roles', [RoleController::class, 'index'])
             ->middleware('permission:staff.manage');
 
+        // Stock history, and changing stock by hand with a reason
+        Route::get('/stock-movements', [StockMovementController::class, 'index'])
+            ->middleware('permission:inventory.view');
+        Route::post('/products/{product}/stock-adjustments', [StockMovementController::class, 'adjust'])
+            ->middleware('permission:inventory.adjust')
+            ->whereNumber('product');
         Route::get('/audit-logs', [AuditLogController::class, 'index'])
             ->middleware('permission:audit.view');
         Route::get('/reviews', [AdminReviewController::class, 'index'])

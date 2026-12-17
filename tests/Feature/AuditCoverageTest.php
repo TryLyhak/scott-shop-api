@@ -94,11 +94,12 @@ class AuditCoverageTest extends TestCase
         $this->assertSame($variantId, $created->metadata['variant_id']);
         $this->assertSame('M', $created->metadata['options']);
 
-        $this->patchJson("/api/v1/admin/products/{$product->id}/variants/{$variantId}", ['stock_quantity' => 9])->assertOk();
+        // (stock is no longer edited here: it changes through "Adjust stock")
+        $this->patchJson("/api/v1/admin/products/{$product->id}/variants/{$variantId}", ['is_active' => false])->assertOk();
 
         $updated = $this->entry('product_variant.updated');
-        $this->assertSame(['stock_quantity'], $updated->metadata['fields']);
-        $this->assertEquals(['from' => 5, 'to' => 9], $updated->metadata['changes']['stock_quantity']);
+        $this->assertSame(['is_active'], $updated->metadata['fields']);
+        $this->assertEquals(['from' => true, 'to' => false], $updated->metadata['changes']['is_active']);
     }
 
     public function test_image_upload_main_image_and_delete_are_recorded(): void
