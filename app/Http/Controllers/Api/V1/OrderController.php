@@ -24,7 +24,7 @@ class OrderController extends Controller
     {
         // Only among the customer's own orders. Anyone else's gives a 404.
         $record = $request->user()->orders()
-            ->with(['items', 'statusHistories', 'payments', 'loyaltyTransactions'])
+            ->with(['items', 'statusHistories', 'payments.refund', 'loyaltyTransactions'])
             ->findOrFail($order);
 
         return new OrderResource($record);

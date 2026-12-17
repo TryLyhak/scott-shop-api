@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\V1\Admin\PaymentRefundController;
 use App\Http\Controllers\Api\V1\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Api\V1\Admin\ProductImageController;
 use App\Http\Controllers\Api\V1\Admin\ProductVariantController;
+use App\Http\Controllers\Api\V1\Admin\ReportController;
 use App\Http\Controllers\Api\V1\Admin\ReviewController as AdminReviewController;
 use App\Http\Controllers\Api\V1\Admin\RoleController;
 use App\Http\Controllers\Api\V1\Admin\StaffController;
@@ -37,6 +38,7 @@ use App\Http\Controllers\Api\V1\PaymentController;
 use App\Http\Controllers\Api\V1\ProductController;
 use App\Http\Controllers\Api\V1\ReviewController;
 use App\Http\Controllers\Api\V1\WishlistController;
+use App\Services\ReportService;
 use Illuminate\Support\Facades\Route;
 
 // All our API routes will live under /api/v1/...
@@ -231,6 +233,13 @@ Route::prefix('v1')->group(function () {
             ->whereNumber('payment');
         Route::get('/dashboard', [DashboardController::class, 'index'])
             ->middleware('permission:reports.view');
+        // Reports: on screen with reports.view; the CSV file needs reports.export (and is audited)
+        Route::get('/reports/{type}', [ReportController::class, 'show'])
+            ->middleware('permission:reports.view')
+            ->whereIn('type', ReportService::TYPES);
+        Route::get('/reports/{type}/export', [ReportController::class, 'export'])
+            ->middleware(['permission:reports.export', 'throttle:20,1'])
+            ->whereIn('type', ReportService::TYPES);
         Route::get('/categories', [AdminCategoryController::class, 'index'])
             ->middleware('permission:categories.view');
         Route::post('/categories', [AdminCategoryController::class, 'store'])

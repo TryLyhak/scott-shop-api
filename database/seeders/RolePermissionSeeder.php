@@ -42,6 +42,7 @@ class RolePermissionSeeder extends Seeder
 
             'promotions.manage' => ['promotions', 'Manage coupons and campaigns'],
             'reports.view' => ['reports', 'View reports'],
+            'reports.export' => ['reports', 'Export reports as CSV files'],
 
             'chat.view' => ['chat', 'View customer conversations'],
             'chat.reply' => ['chat', 'Reply to customers'],
@@ -93,6 +94,7 @@ class RolePermissionSeeder extends Seeder
                     'payments.refund',
                     'promotions.manage',
                     'reports.view',
+                    'reports.export',
                     'reviews.moderate',
                     'chat.view',
                     'chat.reply',

@@ -45,9 +45,16 @@ class OrderService
                 ]);
             }
 
+            // Money the customer sent is being checked by staff: they decide (confirm or refund)
+            if ($order->payments()->withOpenFlag()->exists()) {
+                throw ValidationException::withMessages([
+                    'order' => [__('shop.order.payment_under_review')],
+                ]);
+            }
+
             $this->cancelLocked($order, 'Cancelled by the customer', null, 'order_cancelled');
 
-            return $order->load(['items', 'statusHistories', 'payments']);
+            return $order->load(['items', 'statusHistories', 'payments.refund']);
         });
     }
 
@@ -240,7 +247,7 @@ class OrderService
     // the stock can never come back twice. $stockReason: order_cancelled or order_expired.
     // Cancels a locked order: stock back, coupon freed, points used given back, payments cancelled.
     // Public for RefundService (refunding a flagged payment of an order that waits for payment).
-    public function cancelLocked(Order $order, string $note, ?int $changedBy, string $stockReason): void
+    public function cancelLocked(Order $order, ?string $note, ?int $changedBy, string $stockReason): void
     {
         $from = $order->status;
 

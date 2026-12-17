@@ -139,7 +139,9 @@ class RefundService
                 $order->statusHistories()->create([
                     'from_status' => $from,
                     'to_status' => $order->status,
-                    'note' => 'Refund: '.$reason,
+                    // No note: customers see this timeline, and the reason is for staff only
+                    // (it stays on the refund and in the audit trail)
+                    'note' => null,
                     'changed_by' => $staff->id,
                 ]);
             }
@@ -195,7 +197,8 @@ class RefundService
         $from = $order->status;
         $cancelsOrder = $from === 'pending';
         if ($cancelsOrder) {
-            $this->orders->cancelLocked($order, 'Refund: '.$reason, $staff->id, 'order_cancelled');
+            // No note on the timeline: the reason is for staff only (kept on the refund and in the audit)
+            $this->orders->cancelLocked($order, null, $staff->id, 'order_cancelled');
         }
 
         $channel = self::channelFor($payment);

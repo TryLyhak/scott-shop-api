@@ -25,6 +25,7 @@ class AuditLog extends Model
         'chat' => ['chat.'],
         'delivery_zone' => ['delivery_zone.'],
         'stock' => ['stock.'],
+        'report' => ['report.'],
         'system' => ['system.'],
     ];
 

@@ -246,15 +246,21 @@ class PaymentFlagTest extends TestCase
         $this->assertSame('cancelled', $order->fresh()->status);
     }
 
-    public function test_a_flagged_payment_cannot_be_confirmed_after_the_customer_cancelled(): void
+    public function test_the_customer_cannot_cancel_while_staff_check_the_payment_and_staff_cancel_blocks_confirm(): void
     {
         $order = $this->flaggedOrder();
         Sanctum::actingAs($order->user);
-        $this->postJson("/api/v1/orders/{$order->id}/cancel")->assertOk();
+        $this->postJson("/api/v1/orders/{$order->id}/cancel")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('order');
+        $this->assertSame('pending', $order->fresh()->status);
 
+        // Staff may still cancel; after that the money can only be refunded, not confirmed
         Sanctum::actingAs($this->makeStaff('super_admin'));
+        $this->patchJson("/api/v1/admin/orders/{$order->id}/status", ['status' => 'cancelled'])->assertOk();
         $this->postJson("/api/v1/admin/payments/{$this->paymentOf($order)->id}/confirm", ['note' => 'Try'])->assertUnprocessable();
         $this->assertSame('cancelled', $order->fresh()->status);
+        $this->getJson("/api/v1/admin/payments/{$this->paymentOf($order)->id}")->assertJsonPath('data.flag_actions', ['review', 'refund']);
     }
 
     // ---- refund (payments.refund) ----

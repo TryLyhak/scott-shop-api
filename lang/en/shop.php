@@ -79,6 +79,7 @@ return [
         'cancelled' => 'Order cancelled',
         'cannot_cancel' => 'This order can no longer be cancelled online. Please contact us.',
         'has_payment' => 'This order has a payment and must be cancelled by our staff. Please contact us.',
+        'payment_under_review' => 'We received a payment for this order and are checking it, so it cannot be cancelled now. Please contact us.',
     ],
 
     'payment' => [
@@ -119,6 +120,10 @@ return [
         'updated' => 'Your review was updated and will appear again after it has been approved.',
         'deleted' => 'Your review was deleted.',
         'anonymous' => 'Customer',
+    ],
+
+    'report' => [
+        'range_too_long' => 'A report can cover at most :days days. Please choose a shorter range.',
     ],
 
     'stock' => [

@@ -50,7 +50,7 @@ class CheckoutService
                 ->first();
 
             if ($existing) {
-                return [$existing->load(['items', 'payments']), false];
+                return [$existing->load(['items', 'payments.refund']), false];
             }
 
             // 3. An online payment needs a working gateway. Check it before creating anything.
@@ -310,7 +310,7 @@ class CheckoutService
                 $this->notifications->toStaffWith('inventory.update', $alert);
             }
 
-            return [$order->load(['items', 'payments']), true];
+            return [$order->load(['items', 'payments.refund']), true];
         });
     }
 

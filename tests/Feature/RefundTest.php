@@ -89,7 +89,7 @@ class RefundTest extends TestCase
         $this->assertSame(2, $this->refundRestocked($order));
         $this->assertSame('refunded', $order->payments()->first()->status);
         $this->assertDatabaseHas('order_status_histories', [
-            'order_id' => $order->id, 'from_status' => 'pending', 'to_status' => 'cancelled', 'note' => 'Refund: Customer asked',
+            'order_id' => $order->id, 'from_status' => 'pending', 'to_status' => 'cancelled', 'note' => null,
         ]);
 
         $refund = Refund::firstOrFail();
