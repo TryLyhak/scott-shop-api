@@ -8,17 +8,6 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 class OrderResource extends JsonResource
 {
-    /**
-     * Notes the system writes on the timeline, sent as a key so the app can show them
-     * in the customer's language. Other notes are written by staff for the customer.
-     */
-    private const SYSTEM_NOTES = [
-        'Order placed' => 'placed',
-        'Cancelled by the customer' => 'cancelled_by_customer',
-        'Payment window expired' => 'expired',
-        'Cancelled by staff' => 'cancelled_by_staff',
-    ];
-
     public function toArray(Request $request): array
     {
         return [
@@ -74,8 +63,8 @@ class OrderResource extends JsonResource
                 'to_status' => $entry->to_status,
                 // A system note becomes a key (translated by the app); a staff note is sent as written.
                 // Older refunds wrote "Refund: <staff reason>": that reason is for staff only.
-                'note_key' => self::SYSTEM_NOTES[$entry->note] ?? null,
-                'note' => isset(self::SYSTEM_NOTES[$entry->note]) || str_starts_with((string) $entry->note, 'Refund: ') ? null : $entry->note,
+                'note_key' => $entry->noteKey(),
+                'note' => $entry->noteKey() !== null || str_starts_with((string) $entry->note, 'Refund: ') ? null : $entry->note,
                 'created_at' => $entry->created_at,
             ])->values()),
             'payments' => $this->whenLoaded('payments', fn () => $this->payments->map(fn ($payment) => [

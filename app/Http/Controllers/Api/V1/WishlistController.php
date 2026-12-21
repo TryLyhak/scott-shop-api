@@ -20,14 +20,15 @@ class WishlistController extends Controller
     {
         $items = $this->wishlistOf($request)
             ->items()
-            ->with(['product.category', 'product.images', 'product.'.FlashSaleService::RELATION])
+            ->with(['product.category.parent', 'product.images', 'product.'.FlashSaleService::RELATION])
             ->latest()
             ->get();
 
-        // Hide products that were archived after being saved
+        // Hide products that were archived, or whose category was switched off, after being saved.
+        // The saved rows stay: the product comes back when it is visible again.
         $products = $items
             ->pluck('product')
-            ->filter(fn (?Product $product) => $product && $product->status === 'active')
+            ->filter(fn (?Product $product) => $product && $product->isVisibleInShop())
             ->values();
 
         return ProductResource::collection($products);
@@ -36,7 +37,10 @@ class WishlistController extends Controller
     // GET /wishlist/ids: just the product numbers (for the heart icons)
     public function ids(Request $request): JsonResponse
     {
-        $ids = $this->wishlistOf($request)->items()->pluck('product_id');
+        // Only products the shop shows (the same list as the wishlist page, so the counts match)
+        $ids = $this->wishlistOf($request)->items()
+            ->whereHas('product', fn ($query) => $query->visibleInShop())
+            ->pluck('product_id');
 
         return response()->json(['data' => $ids]);
     }
@@ -45,7 +49,7 @@ class WishlistController extends Controller
     public function store(Request $request, Product $product): JsonResponse
     {
         // Only products that are on sale can be saved
-        abort_unless($product->status === 'active', 404);
+        abort_unless($product->isVisibleInShop(), 404);
 
         $wishlist = $this->wishlistOf($request);
 

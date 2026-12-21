@@ -15,7 +15,7 @@ class AdminCategoryTest extends TestCase
     // A staff member with a role that holds exactly these permissions
     private function makeStaffWith(array $permissions): User
     {
-        $role = Role::create(['name' => 'custom-' . Str::random(6), 'display_name' => 'Custom']);
+        $role = Role::create(['name' => 'custom-'.Str::random(6), 'display_name' => 'Custom']);
         $role->permissions()->attach(Permission::whereIn('name', $permissions)->pluck('id'));
 
         $user = User::factory()->create();
@@ -308,7 +308,7 @@ class AdminCategoryTest extends TestCase
         $this->assertDatabaseHas('categories', ['id' => $category->id, 'name' => 'Renamed']);
     }
 
-    public function test_a_switched_off_category_leaves_the_menu_but_its_products_stay_in_the_shop(): void
+    public function test_a_switched_off_category_leaves_the_menu_and_hides_its_products_until_it_is_back(): void
     {
         $fashion = $this->top('Fashion');
         $product = $this->makeProduct(['category_id' => $fashion->id]);
@@ -322,7 +322,11 @@ class AdminCategoryTest extends TestCase
         // The menu no longer shows it...
         $this->getJson('/api/v1/categories')->assertOk()->assertJsonMissing(['slug' => 'fashion']);
 
-        // ...but its products are still sold. To hide a product, change the product's status.
+        // ...and its products leave the shop too (Batch 5 rule)...
+        $this->getJson('/api/v1/products')->assertOk()->assertJsonMissing(['slug' => $product->slug]);
+
+        // ...until the category is switched on again: nothing was deleted
+        $this->patchJson("/api/v1/admin/categories/{$fashion->id}", ['is_active' => true])->assertOk();
         $this->getJson('/api/v1/products')->assertOk()->assertJsonFragment(['slug' => $product->slug]);
     }
 }

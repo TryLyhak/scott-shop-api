@@ -83,8 +83,9 @@ class CheckoutService
                 ->get()
                 ->keyBy('id');
 
-            // FLASH SALE: which products are in a live flash sale at this very moment
-            $products->load(FlashSaleService::RELATION);
+            // FLASH SALE: which products are in a live flash sale at this very moment.
+            // The categories are needed for the shop rule (a switched-off category hides its products).
+            $products->load([FlashSaleService::RELATION, 'category.parent']);
 
             // VARIANT: lock the variant rows too (also in id order), with their options for the snapshot
             $variants = ProductVariant::whereIn('id', $items->pluck('variant_id')->filter())
@@ -102,7 +103,7 @@ class CheckoutService
                 // The product name in the customer's language (name_km for Khmer, when it is filled in)
                 $name = $product?->displayName() ?? __('shop.checkout.a_product');
 
-                if (! $product || $product->status !== 'active') {
+                if (! $product || ! $product->isVisibleInShop()) {
                     $problems[] = __('shop.checkout.no_longer_available', ['name' => $name]);
 
                     continue;

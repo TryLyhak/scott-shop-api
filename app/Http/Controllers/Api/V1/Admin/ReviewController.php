@@ -23,7 +23,7 @@ class ReviewController extends Controller
             'per_page' => ['nullable', 'integer', 'min:1', 'max:50'],
         ]);
 
-        $query = Review::query()->with(['user:id,name,email', 'product:id,name,slug']);
+        $query = Review::query()->with(['user:id,name,email', 'product:id,name,name_km,slug']);
 
         if ($status = $request->query('status')) {
             $query->where('status', $status);
@@ -64,7 +64,7 @@ class ReviewController extends Controller
             'status' => ['required', 'in:pending,approved,hidden'],
         ]);
 
-        $review->load(['user:id,name,email', 'product:id,name,slug']);
+        $review->load(['user:id,name,email', 'product:id,name,name_km,slug']);
         $old = $review->status;
 
         // Saving the same status again changes nothing and is not logged

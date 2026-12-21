@@ -46,7 +46,7 @@ class CompareController extends Controller
     // POST /compare/{product}: add (a 5th product is refused with a 422)
     public function store(Request $request, Product $product): JsonResponse
     {
-        abort_unless($product->status === 'active', 404);
+        abort_unless($product->isVisibleInShop(), 404);
         $this->comparisons->add($request->user(), $product);
 
         return $this->idsResponse($request);

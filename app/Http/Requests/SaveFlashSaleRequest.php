@@ -25,6 +25,7 @@ class SaveFlashSaleRequest extends FormRequest
 
         return [
             'name' => [$required, 'string', 'max:120'],
+            'name_km' => ['sometimes', 'nullable', 'string', 'max:120'],
             'description' => ['nullable', 'string', 'max:255'],
             'starts_at' => [$required, 'date'],
             // A new sale must end in the future. An old sale can still be edited (e.g. renamed).

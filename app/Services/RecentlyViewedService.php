@@ -50,7 +50,7 @@ class RecentlyViewedService
     public function merge(User $user, array $items): void
     {
         $now = CarbonImmutable::now();
-        $allowed = Product::query()->active()
+        $allowed = Product::query()->visibleInShop()
             ->whereIn('id', array_column($items, 'product_id'))
             ->pluck('id')
             ->flip();
@@ -91,7 +91,7 @@ class RecentlyViewedService
     {
         return RecentlyViewedProduct::query()
             ->where('user_id', $user->id)
-            ->whereHas('product', fn ($query) => $query->active())
+            ->whereHas('product', fn ($query) => $query->visibleInShop())
             ->with(['product' => fn ($query) => $query->forShop()])
             ->orderByDesc('viewed_at')
             ->orderByDesc('id')

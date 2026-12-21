@@ -58,7 +58,8 @@ class HomeController extends Controller
      */
     private function categories(): Collection
     {
-        $productsPerCategory = Product::query()->active()
+        // Counted with the shop rule (a hidden category's products are not counted)
+        $productsPerCategory = Product::query()->visibleInShop()
             ->selectRaw('category_id, COUNT(*) as products')
             ->groupBy('category_id')
             ->pluck('products', 'category_id');

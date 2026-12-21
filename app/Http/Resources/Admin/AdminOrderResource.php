@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Admin;
 
+use App\Models\DeliveryZone;
 use App\Services\OrderService;
 use App\Services\RefundService;
 use Illuminate\Http\Request;
@@ -53,6 +54,9 @@ class AdminOrderResource extends JsonResource
                 'district' => $this->shipping_district,
                 'address_line' => $this->shipping_address_line,
                 'zone' => $this->delivery_zone,
+                // The zone's Khmer name today (the order keeps the English name it was placed with).
+                // Only on the order page (items loaded), so a list of orders runs no extra queries.
+                'zone_km' => $this->whenLoaded('items', fn () => DeliveryZone::khmerNameFor($this->delivery_zone)),
             ],
             'customer_note' => $this->customer_note,
 
@@ -72,7 +76,9 @@ class AdminOrderResource extends JsonResource
             'status_history' => $this->whenLoaded('statusHistories', fn () => $this->statusHistories->map(fn ($entry) => [
                 'from_status' => $entry->from_status,
                 'to_status' => $entry->to_status,
-                'note' => $entry->note,
+                // A system note becomes a key (translated by the app); a staff note is sent as written
+                'note_key' => $entry->noteKey(),
+                'note' => $entry->noteKey() === null ? $entry->note : null,
                 'changed_by' => $entry->changedBy?->name,   // empty = the customer or the system
                 'created_at' => $entry->created_at,
             ])->values()),

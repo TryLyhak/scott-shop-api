@@ -26,8 +26,10 @@ class AdminProductVariantResource extends JsonResource
             'options' => $this->whenLoaded('values', fn () => $this->values->map(fn (AttributeValue $value) => [
                 'attribute_id' => $value->attribute_id,
                 'attribute' => $value->attribute->name,
+                'attribute_km' => $value->attribute->name_km,
                 'value_id' => $value->id,
                 'value' => $value->value,
+                'value_km' => $value->value_km,
             ])),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,

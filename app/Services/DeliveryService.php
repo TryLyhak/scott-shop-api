@@ -12,7 +12,7 @@ class DeliveryService
     {
         $zone = DeliveryZone::query()
             ->where('is_active', true)
-            ->whereHas('provinces', fn($query) => $query->where('province', $province))
+            ->whereHas('provinces', fn ($query) => $query->where('province', $province))
             ->first();
 
         if (! $zone) {
@@ -34,12 +34,13 @@ class DeliveryService
             : null;
 
         return [
-            'zone_id'                 => $zone->id,
-            'zone'                    => $zone->name,
-            'fee'                     => $appliedCents / 100,
-            'standard_fee'            => $feeCents / 100,
-            'free_delivery_min'       => $freeMinCents !== null ? $freeMinCents / 100 : null,
-            'is_free'                 => $isFree,
+            'zone_id' => $zone->id,
+            'zone' => $zone->name,
+            'zone_km' => $zone->name_km, // Khmer name (null = show the English one)
+            'fee' => $appliedCents / 100,
+            'standard_fee' => $feeCents / 100,
+            'free_delivery_min' => $freeMinCents !== null ? $freeMinCents / 100 : null,
+            'is_free' => $isFree,
             'amount_to_free_delivery' => $amountToFreeCents !== null ? $amountToFreeCents / 100 : null,
         ];
     }

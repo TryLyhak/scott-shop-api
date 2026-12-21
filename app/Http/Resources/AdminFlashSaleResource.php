@@ -17,6 +17,7 @@ class AdminFlashSaleResource extends JsonResource
         return [
             'id' => $this->id,
             'name' => $this->name,
+            'name_km' => $this->name_km, // admin only: the shop shows the English name
             'description' => $this->description,
             'starts_at' => $this->starts_at->toIso8601String(),
             'ends_at' => $this->ends_at->toIso8601String(),
@@ -29,6 +30,7 @@ class AdminFlashSaleResource extends JsonResource
             'products' => $this->whenLoaded('items', fn () => $this->items->map(fn (FlashSaleProduct $item) => [
                 'product_id' => $item->product_id,
                 'name' => $item->product->name,
+                'name_km' => $item->product->name_km,
                 'sku' => $item->product->sku,
                 'status' => $item->product->status,
                 'has_variants' => $item->product->has_variants,

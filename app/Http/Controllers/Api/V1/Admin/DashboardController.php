@@ -38,17 +38,18 @@ class DashboardController extends Controller
             ->whereColumn('stock_quantity', '<=', 'low_stock_threshold')
             ->orderBy('stock_quantity')
             ->limit(5)
-            ->get(['id', 'name', 'sku', 'stock_quantity', 'low_stock_threshold'])
+            ->get(['id', 'name', 'name_km', 'sku', 'stock_quantity', 'low_stock_threshold'])
             ->map(fn (Product $product) => [
                 'id' => $product->id,
                 'name' => $product->name,
+                'name_km' => $product->name_km, // null = the app shows the English name
                 'sku' => $product->sku,
                 'stock_quantity' => $product->stock_quantity,
                 'low_stock_threshold' => $product->low_stock_threshold,
             ]);
 
         $lowOptions = ProductVariant::query()
-            ->with(['product:id,name,low_stock_threshold', 'values'])
+            ->with(['product:id,name,name_km,low_stock_threshold', 'values'])
             ->where('is_active', true)
             ->whereHas('product', fn ($product) => $product->where('status', 'active')->where('has_variants', true))
             ->whereRaw('product_variants.stock_quantity <= (SELECT p.low_stock_threshold FROM products p WHERE p.id = product_variants.product_id)')
@@ -58,6 +59,10 @@ class DashboardController extends Controller
             ->map(fn (ProductVariant $variant) => [
                 'id' => $variant->product_id, // opens the product in admin
                 'name' => $variant->product->name.' ('.$variant->label().')',
+                // Khmer product name and option values (each falls back to English); null without a Khmer product name
+                'name_km' => $variant->product->name_km !== null
+                    ? $variant->product->name_km.' ('.$variant->khmerLabel().')'
+                    : null,
                 'sku' => $variant->sku,
                 'stock_quantity' => $variant->stock_quantity,
                 'low_stock_threshold' => $variant->product->low_stock_threshold,

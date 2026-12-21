@@ -21,7 +21,7 @@ class StockMovementController extends Controller
         $filters = $request->validated();
 
         $query = StockMovement::query()->with([
-            'product:id,name,sku',
+            'product:id,name,name_km,sku',
             'order:id,order_number',
             'user:id,name',
         ]);
@@ -78,7 +78,7 @@ class StockMovementController extends Controller
 
         return response()->json([
             'message' => __('shop.stock.adjusted'),
-            'data' => new StockMovementResource($movement->load(['product:id,name,sku', 'user:id,name'])),
+            'data' => new StockMovementResource($movement->load(['product:id,name,name_km,sku', 'user:id,name'])),
         ], 201);
     }
 }

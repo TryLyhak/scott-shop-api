@@ -12,6 +12,7 @@ class FlashSale extends Model
 {
     protected $fillable = [
         'name',
+        'name_km',
         'description',
         'starts_at',
         'ends_at',

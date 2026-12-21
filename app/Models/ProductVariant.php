@@ -49,6 +49,12 @@ class ProductVariant extends Model
         return $this->values->pluck('value')->implode(' / ');
     }
 
+    // The same label with the Khmer values, e.g. "ក្រហម / M" (a value without Khmer stays English)
+    public function khmerLabel(): string
+    {
+        return $this->values->map(fn (AttributeValue $value) => $value->value_km ?: $value->value)->implode(' / ');
+    }
+
     // THE VARIANT PRICE RULE
     // - No own price: the variant follows the product, its price AND its sale price.
     // - Own price: the variant uses its own price and its own (optional) sale price.

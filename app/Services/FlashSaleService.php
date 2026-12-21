@@ -78,7 +78,7 @@ class FlashSaleService
      * Creates a flash sale (when $sale is null) or updates one, with its products.
      * Fields that are missing from $data keep their current value.
      *
-     * @param  array{name?: string, description?: ?string, starts_at?: string, ends_at?: string, is_active?: bool, products?: array<int, array{product_id: int, discount_type: string, discount_value: float}>}  $data
+     * @param  array{name?: string, name_km?: ?string, description?: ?string, starts_at?: string, ends_at?: string, is_active?: bool, products?: array<int, array{product_id: int, discount_type: string, discount_value: float}>}  $data
      */
     public function save(?FlashSale $sale, array $data): FlashSale
     {

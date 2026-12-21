@@ -19,7 +19,7 @@ class ReviewController extends Controller
     // GET /products/{slug}/reviews (public): the approved reviews of a product
     public function index(string $slug)
     {
-        $product = Product::query()->active()->where('slug', $slug)->firstOrFail();
+        $product = Product::query()->visibleInShop()->where('slug', $slug)->firstOrFail();
 
         $list = Review::query()
             ->approved()
@@ -54,7 +54,7 @@ class ReviewController extends Controller
     // POST /products/{product}/reviews: write a review
     public function store(ReviewRequest $request, Product $product): JsonResponse
     {
-        abort_unless($product->status === 'active', 404);
+        abort_unless($product->isVisibleInShop(), 404);
 
         $user = $request->user();
 

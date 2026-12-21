@@ -16,7 +16,7 @@ class FlashSaleController extends Controller
         $sales = FlashSale::query()
             ->live()
             ->with([
-                'items.product.category',
+                'items.product.category.parent',
                 'items.product.images',
                 'items.product.variants.values.attribute',
                 'items.product.'.FlashSaleService::RELATION,

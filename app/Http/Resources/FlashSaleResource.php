@@ -14,7 +14,7 @@ class FlashSaleResource extends JsonResource
         // Only products that are visible in the shop
         $products = $this->items
             ->map(fn (FlashSaleProduct $item) => $item->product)
-            ->filter(fn ($product) => $product && $product->status === 'active')
+            ->filter(fn ($product) => $product && $product->isVisibleInShop())
             ->values();
 
         return [

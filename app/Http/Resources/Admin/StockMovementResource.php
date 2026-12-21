@@ -13,7 +13,7 @@ class StockMovementResource extends JsonResource
         return [
             'id' => $this->id,
             'product' => $this->product
-                ? ['id' => $this->product->id, 'name' => $this->product->name, 'sku' => $this->product->sku]
+                ? ['id' => $this->product->id, 'name' => $this->product->name, 'name_km' => $this->product->name_km, 'sku' => $this->product->sku]
                 : null,
             'variant_id' => $this->variant_id,
             'variant_label' => $this->variant_label,

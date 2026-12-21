@@ -28,7 +28,7 @@ class RecentlyViewedController extends Controller
     // POST /recently-viewed/{product}: the product page was opened
     public function store(Request $request, Product $product): JsonResponse
     {
-        abort_unless($product->status === 'active', 404);
+        abort_unless($product->isVisibleInShop(), 404);
 
         $this->recentlyViewed->record($request->user(), $product);
 

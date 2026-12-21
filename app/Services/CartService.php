@@ -98,7 +98,7 @@ class CartService
             $wanted[$key]['quantity'] += (int) $line['quantity'];
         }
 
-        $products = Product::whereIn('id', array_unique(array_column($wanted, 'product_id')))->get()->keyBy('id');
+        $products = Product::with('category.parent')->whereIn('id', array_unique(array_column($wanted, 'product_id')))->get()->keyBy('id');
         $variants = ProductVariant::whereIn('id', array_filter(array_column($wanted, 'variant_id')))->get()->keyBy('id');
 
         return DB::transaction(function () use ($user, $wanted, $products, $variants) {
@@ -125,7 +125,7 @@ class CartService
                     continue;
                 }
 
-                if ($product->status !== 'active') {
+                if (! $product->isVisibleInShop()) {
                     $skipped[] = $this->lineInfo($productId, $variantId, ['reason' => 'unavailable']);
 
                     continue;
@@ -209,7 +209,7 @@ class CartService
         // A customer without a cart simply has no items
         $items = $cart
             ? $cart->items()
-                ->with(['product.images', 'product.'.FlashSaleService::RELATION, 'variant.values.attribute'])
+                ->with(['product.images', 'product.category.parent', 'product.'.FlashSaleService::RELATION, 'variant.values.attribute'])
                 ->orderBy('id')
                 ->get()
             : collect();
@@ -316,7 +316,8 @@ class CartService
         int $newTotal,
         bool $adding = true,
     ): void {
-        if ($product->status !== 'active') {
+        // The shop rule: the product AND its category (and parent category) must be switched on
+        if (! $product->isVisibleInShop()) {
             throw ValidationException::withMessages([
                 'product_id' => __('shop.cart.unavailable'),
             ]);
@@ -361,7 +362,9 @@ class CartService
     // Returns [problem, how many can be bought]. A problem of null means all is fine.
     private function stockCheck(int $quantity, Product $product, ?ProductVariant $variant): array
     {
-        if ($product->status !== 'active') {
+        // Hidden from the shop (archived, or its category switched off): the line stays in the
+        // cart with this problem, so the customer sees it and can remove it
+        if (! $product->isVisibleInShop()) {
             return ['unavailable', 0];
         }
 

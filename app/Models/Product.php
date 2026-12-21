@@ -53,7 +53,8 @@ class Product extends Model
         return $this->belongsTo(Category::class);
     }
 
-    // Shortcut: Product::active()->get() returns only products visible in the shop
+    // The product's own switch: status "active" (it says nothing about its category).
+    // The shop uses visibleInShop() or forShop(), which also check the category.
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('status', 'active');
@@ -177,12 +178,29 @@ class Product extends Model
     }
 
     /**
-     * What the shop may show: active products only, with everything the product card needs
+     * THE SHOP RULE: a product shows in the shop only when it is active AND its category is
+     * active AND (for a sub-category) the parent category is active too.
+     * Nothing is deleted: when the category is switched on again, the product comes back.
+     * Admin pages and past orders do not use this rule.
+     */
+    public function scopeVisibleInShop(Builder $query): Builder
+    {
+        return $query->active()->whereHas('category', fn (Builder $category) => $category->visible());
+    }
+
+    // The same rule for one product already loaded (load 'category.parent' first for a list)
+    public function isVisibleInShop(): bool
+    {
+        return $this->status === 'active' && $this->category?->isVisible() === true;
+    }
+
+    /**
+     * What the shop may show (see visibleInShop), with everything the product card needs
      * (category, pictures, options and a running flash sale) loaded in a few queries.
      */
     public function scopeForShop(Builder $query): Builder
     {
-        return $query->active()->with(['category', 'images', 'variants.values.attribute', FlashSaleService::RELATION]);
+        return $query->visibleInShop()->with(['category', 'images', 'variants.values.attribute', FlashSaleService::RELATION]);
     }
 
     // The buyable versions of this product (only used when has_variants is true)
