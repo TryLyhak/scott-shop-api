@@ -8,6 +8,7 @@ use App\Models\Category;
 use App\Models\User;
 use Database\Seeders\AttributeSeeder;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -184,6 +185,36 @@ class AuditCoverageTest extends TestCase
 
         $this->getJson('/api/v1/admin/audit-logs?area=coupon')->assertOk()->assertJsonCount(1, 'data');
         $this->getJson('/api/v1/admin/audit-logs?area=nonsense')->assertUnprocessable();
+    }
+
+    public function test_banner_changes_have_their_own_area(): void
+    {
+        foreach (['banner.created', 'banner.reordered', 'product.created'] as $action) {
+            AuditLog::create(['user_id' => $this->admin->id, 'action' => $action, 'description' => $action]);
+        }
+
+        $actions = collect($this->getJson('/api/v1/admin/audit-logs?area=banner')->assertOk()->json('data'))->pluck('action');
+        $this->assertEqualsCanonicalizing(['banner.created', 'banner.reordered'], $actions->all());
+    }
+
+    // A new kind of entry must belong to an area, or staff can never filter for it.
+    // Reads every audit call in app/ (the action is the 2nd argument of record()).
+    public function test_every_recorded_action_belongs_to_an_area(): void
+    {
+        $prefixes = collect(AuditLog::AREAS)->flatten();
+        $actions = collect();
+        foreach (File::allFiles(app_path()) as $file) {
+            preg_match_all("/->record\(\s*[^,()]+(?:\([^()]*\))?,\s*['\"]([a-z_]+\.[a-z_{}$]+)['\"]/", $file->getContents(), $matches);
+            $actions->push(...$matches[1]);
+        }
+
+        $this->assertGreaterThan(40, $actions->unique()->count(), 'The search for audit calls found too few: check the pattern.');
+        foreach ($actions->unique() as $action) {
+            $this->assertTrue(
+                $prefixes->contains(fn (string $prefix) => str_starts_with($action, $prefix)),
+                "The audit action {$action} has no area in AuditLog::AREAS.",
+            );
+        }
     }
 
     public function test_old_entries_show_the_staff_name_instead_of_staff_number(): void

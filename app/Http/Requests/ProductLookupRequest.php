@@ -28,7 +28,7 @@ class ProductLookupRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'ids' => ['required', 'array', 'min:1', 'max:'.self::MAX_IDS],
+            'ids' => ['required', 'array', 'min:1', 'max:'.static::MAX_IDS],
             'ids.*' => ['required', 'integer', 'min:1', 'distinct'],
         ];
     }

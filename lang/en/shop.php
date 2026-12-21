@@ -142,6 +142,17 @@ return [
         'removed' => 'Removed from your wishlist.',
     ],
 
+    // Compare products
+    'compare' => [
+        'full' => 'You can compare up to :max products. Remove one first.',
+    ],
+
+    // Product specifications (admin)
+    'specs' => [
+        'too_many' => 'A product can have at most :max specifications.',
+        'duplicate' => 'Each specification name can be used once.',
+    ],
+
     // Home page banners (admin)
     'banner' => [
         'link_invalid' => 'The link must be a page of this shop that starts with one "/", for example /product-page.',

@@ -65,6 +65,8 @@ class ProductResource extends JsonResource
             'main_image' => $mainImage ? asset('storage/'.$mainImage->path) : null,
             'images' => ProductImageResource::collection($this->whenLoaded('images')),
             'category' => new CategoryResource($this->whenLoaded('category')),
+            // Only when loaded (the compare page): e.g. [{"name": "Screen", "value": "16 inch"}]
+            'specs' => ProductSpecResource::collection($this->whenLoaded('specs')),
         ];
     }
 

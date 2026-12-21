@@ -75,6 +75,12 @@ class Product extends Model
         return $this->hasMany(ProductImage::class)->orderBy('sort_order');
     }
 
+    // The specifications, in the order staff put them
+    public function specs(): HasMany
+    {
+        return $this->hasMany(ProductSpec::class)->orderBy('sort_order')->orderBy('id');
+    }
+
     // This product's line in the flash sale that is running right now (null when there is none).
     // A product can only be in one live sale at a time, so there is at most one.
     // Eager-load it with ->with('liveFlashSaleItem.flashSale') to avoid one query per product.

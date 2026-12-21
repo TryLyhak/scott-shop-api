@@ -26,6 +26,7 @@ class AuditLog extends Model
         'delivery_zone' => ['delivery_zone.'],
         'stock' => ['stock.'],
         'report' => ['report.'],
+        'banner' => ['banner.'],
         'system' => ['system.'],
     ];
 

@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\V1\Admin\PaymentFlagController;
 use App\Http\Controllers\Api\V1\Admin\PaymentRefundController;
 use App\Http\Controllers\Api\V1\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Api\V1\Admin\ProductImageController;
+use App\Http\Controllers\Api\V1\Admin\ProductSpecController;
 use App\Http\Controllers\Api\V1\Admin\ProductVariantController;
 use App\Http\Controllers\Api\V1\Admin\ReportController;
 use App\Http\Controllers\Api\V1\Admin\ReviewController as AdminReviewController;
@@ -30,6 +31,7 @@ use App\Http\Controllers\Api\V1\CartController;
 use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\ChatController;
 use App\Http\Controllers\Api\V1\CheckoutController;
+use App\Http\Controllers\Api\V1\CompareController;
 use App\Http\Controllers\Api\V1\DeliveryController;
 use App\Http\Controllers\Api\V1\FlashSaleController;
 use App\Http\Controllers\Api\V1\HomeController;
@@ -119,6 +121,12 @@ Route::prefix('v1')->group(function () {
             ->whereNumber('product')
             ->middleware('throttle:60,1');
         Route::delete('/recently-viewed', [RecentlyViewedController::class, 'destroy']);
+        // The compare list (each user only ever sees and changes their own; at most 4)
+        Route::get('/compare', [CompareController::class, 'index']);
+        Route::post('/compare/merge', [CompareController::class, 'merge'])->middleware('throttle:10,1');
+        Route::post('/compare/{product}', [CompareController::class, 'store'])->whereNumber('product')->middleware('throttle:60,1');
+        Route::delete('/compare/{product}', [CompareController::class, 'destroy'])->whereNumber('product');
+        Route::delete('/compare', [CompareController::class, 'clear']);
         // Reviews (only customers with a delivered order can write one)
         Route::get('/products/{product}/my-review', [ReviewController::class, 'mine'])->whereNumber('product');
         Route::post('/products/{product}/reviews', [ReviewController::class, 'store'])
@@ -151,6 +159,8 @@ Route::prefix('v1')->group(function () {
     Route::get('/home', [HomeController::class, 'index']);
     // A few products by id, e.g. a guest's recently viewed list (before {slug}, or "lookup" would be read as a slug)
     Route::get('/products/lookup', [ProductController::class, 'lookup'])->middleware('throttle:60,1');
+    // Compare up to 4 products side by side (public; before /products/{slug})
+    Route::get('/products/compare', [CompareController::class, 'products'])->middleware('throttle:60,1');
 
     Route::get('/products/{slug}', [ProductController::class, 'show']);
     // The approved reviews of a product (public)
@@ -182,6 +192,11 @@ Route::prefix('v1')->group(function () {
             ->middleware('permission:products.update');
         Route::delete('/products/{product}/images/{image}', [ProductImageController::class, 'destroy'])
             ->middleware('permission:products.update');
+        // Product specifications (shown on the compare page)
+        Route::get('/products/{product}/specs', [ProductSpecController::class, 'index'])
+            ->middleware('permission:products.update')->whereNumber('product');
+        Route::put('/products/{product}/specs', [ProductSpecController::class, 'update'])
+            ->middleware('permission:products.update')->whereNumber('product');
         // Product variants. scopeBindings() = a variant is only found under its own product.
         Route::middleware('permission:products.update')->scopeBindings()->group(function () {
             Route::get('/products/{product}/variants', [ProductVariantController::class, 'index'])
