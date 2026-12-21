@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\FlashSaleService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
@@ -149,6 +150,33 @@ class Product extends Model
                         ->where('is_active', true)
                         ->whereColumn('product_variants.stock_quantity', '<=', 'products.low_stock_threshold')));
         });
+    }
+
+    /**
+     * In stock: a simple product with stock above 0, or a product with options where at
+     * least one ACTIVE option has stock (the same rule as the "Out of stock" label).
+     */
+    public function scopeInStock(Builder $query): Builder
+    {
+        return $query->where(function (Builder $inStock) {
+            $inStock->where(fn (Builder $simple) => $simple
+                ->where('has_variants', false)
+                ->where('stock_quantity', '>', 0))
+                ->orWhere(fn (Builder $withOptions) => $withOptions
+                    ->where('has_variants', true)
+                    ->whereHas('variants', fn (Builder $variant) => $variant
+                        ->where('is_active', true)
+                        ->where('stock_quantity', '>', 0)));
+        });
+    }
+
+    /**
+     * What the shop may show: active products only, with everything the product card needs
+     * (category, pictures, options and a running flash sale) loaded in a few queries.
+     */
+    public function scopeForShop(Builder $query): Builder
+    {
+        return $query->active()->with(['category', 'images', 'variants.values.attribute', FlashSaleService::RELATION]);
     }
 
     // The buyable versions of this product (only used when has_variants is true)

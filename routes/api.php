@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\AddressController;
 use App\Http\Controllers\Api\V1\Admin\AttributeController;
 use App\Http\Controllers\Api\V1\Admin\AttributeValueController;
 use App\Http\Controllers\Api\V1\Admin\AuditLogController;
+use App\Http\Controllers\Api\V1\Admin\BannerController as AdminBannerController;
 use App\Http\Controllers\Api\V1\Admin\CategoryController as AdminCategoryController;
 use App\Http\Controllers\Api\V1\Admin\ChatController as AdminChatController;
 use App\Http\Controllers\Api\V1\Admin\CouponController as AdminCouponController;
@@ -31,6 +32,7 @@ use App\Http\Controllers\Api\V1\ChatController;
 use App\Http\Controllers\Api\V1\CheckoutController;
 use App\Http\Controllers\Api\V1\DeliveryController;
 use App\Http\Controllers\Api\V1\FlashSaleController;
+use App\Http\Controllers\Api\V1\HomeController;
 use App\Http\Controllers\Api\V1\LoyaltyController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\OrderController;
@@ -137,6 +139,10 @@ Route::prefix('v1')->group(function () {
 
     // Public product listing route
     Route::get('/products', [ProductController::class, 'index']);
+    // Everything the home page shows (featured, new arrivals, best sellers, categories)
+    Route::get('/home', [HomeController::class, 'index']);
+    // A few products by id, e.g. a guest's recently viewed list (before {slug}, or "lookup" would be read as a slug)
+    Route::get('/products/lookup', [ProductController::class, 'lookup'])->middleware('throttle:60,1');
 
     Route::get('/products/{slug}', [ProductController::class, 'show']);
     // The approved reviews of a product (public)
@@ -310,6 +316,19 @@ Route::prefix('v1')->group(function () {
         Route::delete('/coupons/{coupon}', [AdminCouponController::class, 'destroy'])
             ->middleware('permission:promotions.manage')
             ->whereNumber('coupon');
+
+        // Home page banners (the Store Manager and the Super Admin)
+        Route::middleware('permission:promotions.manage')->group(function () {
+            Route::get('/banners', [AdminBannerController::class, 'index']);
+            Route::post('/banners', [AdminBannerController::class, 'store']);
+            Route::put('/banners/order', [AdminBannerController::class, 'reorder']);
+            Route::patch('/banners/{banner}', [AdminBannerController::class, 'update'])
+                ->whereNumber('banner');
+            Route::post('/banners/{banner}/image', [AdminBannerController::class, 'image'])
+                ->whereNumber('banner');
+            Route::delete('/banners/{banner}', [AdminBannerController::class, 'destroy'])
+                ->whereNumber('banner');
+        });
 
         // Flash sales (the Store Manager and the Super Admin)
         Route::middleware('permission:promotions.manage')->group(function () {

@@ -142,6 +142,16 @@ return [
         'removed' => 'Removed from your wishlist.',
     ],
 
+    // Home page banners (admin)
+    'banner' => [
+        'link_invalid' => 'The link must be a page of this shop that starts with one "/", for example /product-page.',
+        'button_needs_link' => 'A banner with a button needs a link.',
+        'ends_before_start' => 'The end must be after the start.',
+        'image_too_small' => 'The picture must be at least :width pixels wide.',
+        'image_separately' => 'Change the picture with the "Change picture" button.',
+        'too_many_active' => 'There are already :max active banners. Switch one off (or wait until one ends) before switching this one on.',
+    ],
+
     // The customer chat with the store
     'chat' => [
         'customers_only' => 'The chat is for customer accounts. Staff answer chats in the admin area.',

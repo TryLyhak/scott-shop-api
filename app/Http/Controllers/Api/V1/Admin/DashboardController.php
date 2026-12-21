@@ -4,16 +4,18 @@ namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Order;
-use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
+use App\Services\BestSellerService;
 use Illuminate\Http\JsonResponse;
 
 class DashboardController extends Controller
 {
     // Orders with these statuses do not count as sales
     private const NOT_SOLD = ['cancelled', 'returned'];
+
+    public function __construct(private BestSellerService $bestSellers) {}
 
     // GET /api/v1/admin/dashboard  (needs reports.view)
     public function index(): JsonResponse
@@ -81,22 +83,9 @@ class DashboardController extends Controller
             ])
             ->values();
 
-        // The best sellers by units, from the frozen order lines
-        $bestSellers = OrderItem::query()
-            ->join('orders', 'orders.id', '=', 'order_items.order_id')
-            ->whereNotIn('orders.status', self::NOT_SOLD)
-            ->groupBy('order_items.product_id')
-            ->selectRaw('order_items.product_id, MAX(order_items.product_name) as name, SUM(order_items.quantity) as units, SUM(order_items.line_total) as revenue')
-            ->orderByDesc('units')
-            ->orderBy('order_items.product_id')
-            ->limit(5)
-            ->get()
-            ->map(fn ($row) => [
-                'product_id' => (int) $row->product_id,
-                'name' => $row->name,
-                'units' => (int) $row->units,
-                'revenue' => round((float) $row->revenue, 2),
-            ])
+        // The 5 best sellers of all time by units (every product, also hidden ones: staff see all)
+        $bestSellers = $this->bestSellers->ranking(null, 5)
+            ->map(fn (object $row) => (array) $row)
             ->values();
 
         return response()->json([
