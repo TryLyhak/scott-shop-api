@@ -38,6 +38,7 @@ use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\OrderController;
 use App\Http\Controllers\Api\V1\PaymentController;
 use App\Http\Controllers\Api\V1\ProductController;
+use App\Http\Controllers\Api\V1\RecentlyViewedController;
 use App\Http\Controllers\Api\V1\ReviewController;
 use App\Http\Controllers\Api\V1\WishlistController;
 use App\Services\ReportService;
@@ -111,6 +112,13 @@ Route::prefix('v1')->group(function () {
         Route::get('/wishlist/ids', [WishlistController::class, 'ids']);
         Route::post('/wishlist/{product}', [WishlistController::class, 'store']);
         Route::delete('/wishlist/{product}', [WishlistController::class, 'destroy']);
+        // Recently viewed products (each user only ever sees their own list)
+        Route::get('/recently-viewed', [RecentlyViewedController::class, 'index']);
+        Route::post('/recently-viewed/merge', [RecentlyViewedController::class, 'merge'])->middleware('throttle:10,1');
+        Route::post('/recently-viewed/{product}', [RecentlyViewedController::class, 'store'])
+            ->whereNumber('product')
+            ->middleware('throttle:60,1');
+        Route::delete('/recently-viewed', [RecentlyViewedController::class, 'destroy']);
         // Reviews (only customers with a delivered order can write one)
         Route::get('/products/{product}/my-review', [ReviewController::class, 'mine'])->whereNumber('product');
         Route::post('/products/{product}/reviews', [ReviewController::class, 'store'])
