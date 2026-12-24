@@ -285,6 +285,16 @@ class CleanTestData extends Command
 
         $table = fn (string $name) => DB::table($name);
 
+        // A notification "points at" a row through params.<key>: true when that row is deleted now
+        // or does not exist any more (for example removed by an earlier run of this command).
+        // The JSON value is compared as text on both sides: MySQL refuses to compare the text 'null'
+        // with a number inside a DELETE (strict mode).
+        $pointsAt = fn (string $key, string $target, array $deletedIds) => fn (Builder $q) => $q
+            ->whereIn("data->params->{$key}", array_map('strval', $deletedIds))
+            ->orWhere(fn (Builder $missing) => $missing
+                ->whereNotNull("data->params->{$key}")
+                ->whereNotIn("data->params->{$key}", DB::table($target)->selectRaw('CAST(id AS CHAR)')));
+
         return [
             // Orders and everything attached to them
             'payment_events' => fn () => $table('payment_events')->whereIn('payment_id', $payments),
@@ -303,14 +313,16 @@ class CleanTestData extends Command
 
             // The test users and everything they own
             'notifications' => fn () => $table('notifications')->where('notifiable_type', $userType)->whereIn('notifiable_id', $users),
-            // Kept users' alerts about an order, payment (refunds carry their order) or product that goes.
-            // Their other notifications (chat, points without a deleted order...) stay.
+            // Kept users' alerts about an order, payment (refunds carry their order), product or chat
+            // (chat alerts carry their conversation, not the message) that goes now or is already gone.
+            // Alerts about data that stays are kept.
             'notifications (kept users)' => fn () => $table('notifications')->where('notifiable_type', $userType)
                 ->whereIn('notifiable_id', self::KEEP_USERS)
                 ->where(fn (Builder $q) => $q
-                    ->whereIn('data->params->order_id', $orders)
-                    ->orWhereIn('data->params->payment_id', $payments)
-                    ->orWhereIn('data->params->product_id', $products)),
+                    ->where($pointsAt('order_id', 'orders', $orders))
+                    ->orWhere($pointsAt('payment_id', 'payments', $payments))
+                    ->orWhere($pointsAt('product_id', 'products', $products))
+                    ->orWhere($pointsAt('conversation_id', 'conversations', $conversations))),
             'personal_access_tokens' => fn () => $table('personal_access_tokens')->where('tokenable_type', $userType)->whereIn('tokenable_id', $users),
             'password_reset_tokens' => fn () => $table('password_reset_tokens')->whereIn('email', $emails),
             'sessions' => fn () => $table('sessions')->whereIn('user_id', $users),

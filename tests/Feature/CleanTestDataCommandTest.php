@@ -142,7 +142,20 @@ class CleanTestDataCommandTest extends TestCase
         $this->notifyAbout(12, 'staff.payment.flagged', ['payment_id' => $deletedPayment, 'reason' => 'test']);
         $this->notifyAbout(12, 'staff.stock.low', ['product_id' => 2, 'product_name' => 'Pixel Lite']);
         $this->notifyAbout(12, 'staff.order.new', ['order_id' => $keptOrder, 'order_number' => 'SS-KEPT']);
-        $this->notifyAbout(1, 'staff.chat.message', ['conversation_id' => 99, 'preview' => 'Hello']);
+        // Chat: the test customer's conversation goes, Scott's customer conversation stays
+        $testChat = DB::table('conversations')->insertGetId(['customer_id' => 2, 'status' => 'open', 'created_at' => now(), 'updated_at' => now()]);
+        $scottChat = DB::table('conversations')->insertGetId(['customer_id' => 9, 'status' => 'open', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('messages')->insert([
+            ['conversation_id' => $testChat, 'sender_id' => 2, 'sender_role' => 'customer', 'body' => 'Test', 'created_at' => now(), 'updated_at' => now()],
+            ['conversation_id' => $scottChat, 'sender_id' => 9, 'sender_role' => 'customer', 'body' => 'Hi', 'created_at' => now(), 'updated_at' => now()],
+        ]);
+        $this->notifyAbout(1, 'staff.chat.message', ['conversation_id' => $testChat, 'preview' => 'Test']);
+        $this->notifyAbout(1, 'staff.chat.message', ['conversation_id' => $scottChat, 'preview' => 'Hi']);
+        // Left over from an earlier run: these point at rows that no longer exist
+        $this->notifyAbout(1, 'staff.chat.message', ['conversation_id' => 9999, 'preview' => 'Gone']);
+        $this->notifyAbout(12, 'staff.order.new', ['order_id' => 99999, 'order_number' => 'SS-GONE']);
+        // Points without an order (order_id is null): stays
+        $this->notifyAbout(9, 'loyalty.points_changed', ['kind' => 'adjusted', 'points' => 5, 'order_id' => null]);
         $tester->createToken('test');
         $admin->createToken('admin');
         $this->makeAddress($scott);
@@ -205,8 +218,15 @@ class CleanTestDataCommandTest extends TestCase
             ->map(fn ($data) => json_decode($data, true)['params']['product_name'])->all());
         $this->assertTrue(DB::table('notifications')->where('notifiable_id', 12)->where('type', 'staff.order.new')
             ->where('data->params->order_id', $keptOrder)->exists());
-        $this->assertSame(1, DB::table('notifications')->where('notifiable_id', 1)->where('type', 'staff.chat.message')->count());
+        // Only the chat alert about Scott's (kept) conversation stays, and that conversation with its message
+        $keptChat = DB::table('conversations')->where('customer_id', 9)->value('id');
+        $this->assertSame([$keptChat], DB::table('conversations')->pluck('id')->all());
+        $this->assertSame(1, DB::table('messages')->where('conversation_id', $keptChat)->count());
+        $this->assertEquals([$keptChat], DB::table('notifications')->where('type', 'staff.chat.message')->pluck('data')
+            ->map(fn ($data) => json_decode($data, true)['params']['conversation_id'])->all());
         $this->assertSame(1, DB::table('notifications')->where('notifiable_id', 1)->where('data', '{}')->count());
+        $this->assertFalse(DB::table('notifications')->where('data->params->order_id', 99999)->exists());
+        $this->assertSame(1, DB::table('notifications')->where('notifiable_id', 9)->where('type', 'loyalty.points_changed')->whereNull('data->params->order_id')->count());
         $this->assertSame($undecidedNotifications, DB::table('notifications')->where('notifiable_id', 20)->count());
         $this->assertSame([1], DB::table('personal_access_tokens')->pluck('tokenable_id')->all());
         $this->assertSame($scottAddresses, DB::table('addresses')->where('user_id', 9)->count());
