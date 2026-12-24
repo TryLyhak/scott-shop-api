@@ -140,4 +140,6 @@ Cash on Delivery works in every mode. A method whose provider has no keys is sim
 - The development database contains test data (QA users, orders, payments, banners, flash sales); see the
   Part 14 inventory before cleaning it, and never re-run the seeder on an existing database.
 - Product "Asus G16" has three T-shirt variants (`TSHIRT-*` SKUs) that were added by hand while testing.
+- Brand filter: brands are plain text on each product and matched by exact name (letter case ignored),
+  so "Home&Co" and "Home & Co" would show as two brands. Keep brand spelling the same in the admin form.
 - Deployment steps marked *(Part D)* in `DEPLOYMENT.md` are not written yet (hosting not chosen).

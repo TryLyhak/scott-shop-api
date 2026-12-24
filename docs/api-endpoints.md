@@ -29,6 +29,16 @@ Generated from `php artisan route:list --path=api/v1` (Part 14, 2026-12-23). Bas
 | POST | `/api/v1/auth/register` | public | - | AuthController@register |
 | POST | `/api/v1/auth/reset-password` | public | - | AuthController@resetPassword |
 
+## brands
+
+| Method | Path | Access | Permission | Controller action |
+|---|---|---|---|---|
+| GET | `/api/v1/brands` | public | - | BrandController@index |
+
+Returns `{"data": [{"name": "Nova", "count": 3}, ...]}` sorted by name (added in Part 18).
+Only brands of products the shop shows (active product, active category and parent category);
+empty brands are left out; out-of-stock products are counted.
+
 ## broadcasting
 
 | Method | Path | Access | Permission | Controller action |
@@ -146,6 +156,20 @@ Generated from `php artisan route:list --path=api/v1` (Part 14, 2026-12-23). Bas
 | POST | `/api/v1/products/{product}/reviews` | sanctum | - | ReviewController@store |
 | GET | `/api/v1/products/{slug}` | public | - | ProductController@show |
 | GET | `/api/v1/products/{slug}/reviews` | public | - | ReviewController@index |
+
+Query parameters of `GET /api/v1/products` (checked by `ProductIndexRequest`):
+
+| Parameter | Example | Rule |
+|---|---|---|
+| `search` | `search=lamp` | text, at most 100; searches the English name, Khmer name and brand |
+| `category` | `category=phones` | category slug; a parent category includes its children |
+| `brand[]` | `brand[]=Nova&brand[]=Lite` | 1 to 20 brands, each at most 255, no repeats; exact name (letter case ignored). The old single `brand=Nova` still works (Part 18) |
+| `in_stock` | `in_stock=1` | boolean (`1`, `0`, `true`, `false`); `1` = only products that can be bought now: stock above 0, or for a product with options at least one active option with stock (Part 18) |
+| `min_price`, `max_price` | `min_price=5&max_price=50` | number, 0 or more; the price without a flash sale |
+| `sort` | `sort=price_asc` | `newest` (default), `price_asc` or `price_desc` |
+| `page`, `per_page` | `page=2&per_page=12` | 12 per page by default, at most 50 |
+
+Wrong values get a 422 response with the error for each field.
 
 ## recently-viewed
 

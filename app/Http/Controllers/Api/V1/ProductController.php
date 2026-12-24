@@ -41,8 +41,15 @@ class ProductController extends Controller
             $query->whereIn('category_id', $categoryIds);
         }
 
+        // One or more brands (exact names; MySQL ignores letter case)
         if (! empty($filters['brand'])) {
-            $query->where('brand', $filters['brand']);
+            $query->whereIn('brand', $filters['brand']);
+        }
+
+        // Only what can be bought now (same rule as the "Out of stock" label). It is part of
+        // the same SQL query, so the total and the pages count only these products.
+        if ($request->boolean('in_stock')) {
+            $query->inStock();
         }
 
         // Price filters and sorting use the price the customer pays (a lower sale price,

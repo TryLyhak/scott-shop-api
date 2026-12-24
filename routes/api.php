@@ -27,6 +27,7 @@ use App\Http\Controllers\Api\V1\Admin\RoleController;
 use App\Http\Controllers\Api\V1\Admin\StaffController;
 use App\Http\Controllers\Api\V1\Admin\StockMovementController;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\BrandController;
 use App\Http\Controllers\Api\V1\CartController;
 use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\ChatController;
@@ -155,6 +156,8 @@ Route::prefix('v1')->group(function () {
 
     // Public product listing route
     Route::get('/products', [ProductController::class, 'index']);
+    // The brands of the products the shop shows, with counts (for the brand filter)
+    Route::get('/brands', [BrandController::class, 'index']);
     // Everything the home page shows (featured, new arrivals, best sellers, categories)
     Route::get('/home', [HomeController::class, 'index']);
     // A few products by id, e.g. a guest's recently viewed list (before {slug}, or "lookup" would be read as a slug)
