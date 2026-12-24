@@ -30,8 +30,14 @@ class CleanTestData extends Command
     /** Never deleted: Scott's admin (1), Scott's customer account (9), the 4 qa.* staff users (12-15). */
     public const KEEP_USERS = [1, 9, 12, 13, 14, 15];
 
-    /** Test customers and old test staff, with everything they own. */
-    public const DELETE_USERS = [2, 5, 6, 7, 8, 10, 11, 16];
+    /** Test customers and old test staff, with everything they own (Scott added 3 and 4 in Part 19). */
+    public const DELETE_USERS = [2, 3, 4, 5, 6, 7, 8, 10, 11, 16];
+
+    /**
+     * Users to delete that have a real-looking email: each must still have exactly this name,
+     * only the customer role and no orders. All others on the delete list need a test email.
+     */
+    public const DELETE_USERS_BY_NAME = [3 => 'Admin Scott', 4 => 'Kingsleyy'];
 
     /** All orders of these accounts go too (nothing is restored: stock stays as it is). */
     public const CLEAR_ORDERS_OF = [1, 9];
@@ -50,8 +56,8 @@ class CleanTestData extends Command
 
     public const VARIANTS_PRODUCT = 12;
 
-    /** QA coupons (code must start with "QA"). */
-    public const COUPONS = [4, 5, 7];
+    /** Test coupons, checked by their exact code before anything is deleted. */
+    public const COUPONS = [3 => 'SUMMER15', 4 => 'QAEXPIRED', 5 => 'QAPCT20', 7 => 'QAMIN40'];
 
     public function handle(ReviewService $reviews): int
     {
@@ -154,10 +160,21 @@ class CleanTestData extends Command
             $problems[] = 'A user is on both the keep list and the delete list.';
         }
 
-        // Every user to delete must have a test email address (the address itself is never printed)
-        foreach (User::whereIn('id', self::DELETE_USERS)->get(['id', 'email']) as $user) {
-            if (! preg_match('/@(test\.com|example\.com)$/i', (string) $user->email)) {
+        // Every user to delete must look like the test account Scott listed (the email is never printed)
+        foreach (User::with('roles')->whereIn('id', self::DELETE_USERS)->get() as $user) {
+            $expectedName = self::DELETE_USERS_BY_NAME[$user->id] ?? null;
+
+            if ($expectedName === null && ! preg_match('/@(test\.com|example\.com)$/i', (string) $user->email)) {
                 $problems[] = "User {$user->id} does not have a test email address (@test.com or @example.com).";
+            }
+
+            if ($expectedName !== null) {
+                $onlyCustomer = $user->roles->pluck('name')->all() === ['customer'];
+                $hasOrders = DB::table('orders')->where('user_id', $user->id)->exists();
+
+                if ($user->name !== $expectedName || ! $onlyCustomer || $hasOrders) {
+                    $problems[] = "User {$user->id} is not \"{$expectedName}\" with only the customer role and no orders.";
+                }
             }
         }
 
@@ -184,9 +201,9 @@ class CleanTestData extends Command
             }
         }
 
-        foreach (DB::table('coupons')->whereIn('id', self::COUPONS)->get() as $coupon) {
-            if (! str_starts_with((string) $coupon->code, 'QA')) {
-                $problems[] = "Coupon {$coupon->id} ({$coupon->code}) is not a QA coupon.";
+        foreach (DB::table('coupons')->whereIn('id', array_keys(self::COUPONS))->get() as $coupon) {
+            if ($coupon->code !== self::COUPONS[$coupon->id]) {
+                $problems[] = "Coupon {$coupon->id} is {$coupon->code}, not ".self::COUPONS[$coupon->id].'.';
             }
         }
 
@@ -274,7 +291,7 @@ class CleanTestData extends Command
             'refunds' => fn () => $table('refunds')->whereIn('order_id', $orders),
             'payments' => fn () => $table('payments')->whereIn('order_id', $orders),
             'coupon_usages' => fn () => $table('coupon_usages')->where(fn (Builder $q) => $q
-                ->whereIn('order_id', $orders)->orWhereIn('user_id', $users)->orWhereIn('coupon_id', self::COUPONS)),
+                ->whereIn('order_id', $orders)->orWhereIn('user_id', $users)->orWhereIn('coupon_id', array_keys(self::COUPONS))),
             'order_status_histories' => fn () => $table('order_status_histories')->whereIn('order_id', $orders),
             'order_items' => fn () => $table('order_items')->whereIn('order_id', $orders),
             'stock_movements' => fn () => $table('stock_movements')->where(fn (Builder $q) => $q
@@ -286,6 +303,14 @@ class CleanTestData extends Command
 
             // The test users and everything they own
             'notifications' => fn () => $table('notifications')->where('notifiable_type', $userType)->whereIn('notifiable_id', $users),
+            // Kept users' alerts about an order, payment (refunds carry their order) or product that goes.
+            // Their other notifications (chat, points without a deleted order...) stay.
+            'notifications (kept users)' => fn () => $table('notifications')->where('notifiable_type', $userType)
+                ->whereIn('notifiable_id', self::KEEP_USERS)
+                ->where(fn (Builder $q) => $q
+                    ->whereIn('data->params->order_id', $orders)
+                    ->orWhereIn('data->params->payment_id', $payments)
+                    ->orWhereIn('data->params->product_id', $products)),
             'personal_access_tokens' => fn () => $table('personal_access_tokens')->where('tokenable_type', $userType)->whereIn('tokenable_id', $users),
             'password_reset_tokens' => fn () => $table('password_reset_tokens')->whereIn('email', $emails),
             'sessions' => fn () => $table('sessions')->whereIn('user_id', $users),
@@ -313,7 +338,7 @@ class CleanTestData extends Command
             'flash_sale_products' => fn () => $table('flash_sale_products')->where(fn (Builder $q) => $q
                 ->whereIn('flash_sale_id', self::FLASH_SALES)->orWhereIn('product_id', $products)),
             'flash_sales' => fn () => $table('flash_sales')->whereIn('id', self::FLASH_SALES),
-            'coupons' => fn () => $table('coupons')->whereIn('id', self::COUPONS),
+            'coupons' => fn () => $table('coupons')->whereIn('id', array_keys(self::COUPONS)),
             'product_variant_values' => fn () => $table('product_variant_values')->whereIn('variant_id', $variants),
             'product_variants' => fn () => $table('product_variants')->whereIn('id', $variants),
             'product_images' => fn () => $table('product_images')->whereIn('product_id', $products),

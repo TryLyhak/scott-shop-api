@@ -32,9 +32,9 @@ class CleanTestDataCommandTest extends TestCase
     ];
 
     // A user with a fixed id and one role (ids matter: the command's lists are ids)
-    private function user(int $id, string $role): User
+    private function user(int $id, string $role, array $attributes = []): User
     {
-        $user = User::factory()->create(['id' => $id, 'email' => "user{$id}@example.com"]);
+        $user = User::factory()->create(['id' => $id, 'email' => "user{$id}@example.com"] + $attributes);
         $user->roles()->attach(Role::where('name', $role)->value('id'));
 
         return $user->fresh();
@@ -60,6 +60,15 @@ class CleanTestDataCommandTest extends TestCase
         ]);
     }
 
+    // A notification shaped like the app's own: {"key": ..., "params": {...}}
+    private function notifyAbout(int $userId, string $type, array $params): void
+    {
+        DB::table('notifications')->insert([
+            'id' => (string) Str::uuid(), 'type' => $type, 'notifiable_type' => User::class, 'notifiable_id' => $userId,
+            'data' => json_encode(['key' => $type, 'params' => $params]), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
     /** @return array<string, int> */
     private function counts(): array
     {
@@ -81,7 +90,9 @@ class CleanTestDataCommandTest extends TestCase
         $tester = $this->user(2, 'customer');
         $this->user(5, 'order_staff');
         $this->user(16, 'customer');
-        $undecided = $this->user(3, 'customer'); // on neither list: must be kept
+        $this->user(3, 'customer', ['name' => 'Admin Scott', 'email' => 'user3@gmail.com']);
+        $this->user(4, 'customer', ['name' => 'Kingsleyy', 'email' => 'user4@gmail.com']);
+        $undecided = $this->user(20, 'customer'); // on neither list: must be kept
 
         $kept = $this->product(2, 'pixel-lite');
         $lamp = $this->product(8, 'draft-test-lamp');
@@ -116,13 +127,22 @@ class CleanTestDataCommandTest extends TestCase
             DB::table('flash_sale_products')->insert(['flash_sale_id' => $id, 'product_id' => 2, 'discount_type' => 'percent', 'discount_value' => 10]);
         }
 
-        // Coupons: 1 is real, 4, 5 and 7 are QA coupons
-        foreach ([1 => 'WELCOME10', 4 => 'QAEXPIRED', 5 => 'QAPCT20', 7 => 'QAMIN40'] as $id => $code) {
+        // Coupons: 1 is real, 3, 4, 5 and 7 are test coupons
+        foreach ([1 => 'WELCOME10', 3 => 'SUMMER15', 4 => 'QAEXPIRED', 5 => 'QAPCT20', 7 => 'QAMIN40'] as $id => $code) {
             DB::table('coupons')->insert(['id' => $id, 'code' => $code, 'type' => 'fixed', 'value' => 1, 'is_active' => true]);
         }
 
         $this->notify($tester);
         $this->notify($admin);
+
+        // Kept staff alerts: two about data that goes, three about data that stays
+        $deletedPayment = DB::table('payments')->where('order_id', DB::table('orders')->where('user_id', 2)->value('id'))->value('id');
+        $keptOrder = DB::table('orders')->where('user_id', 20)->value('id');
+        $this->notifyAbout(12, 'staff.stock.low', ['product_id' => 14, 'product_name' => 'QA Test Product']);
+        $this->notifyAbout(12, 'staff.payment.flagged', ['payment_id' => $deletedPayment, 'reason' => 'test']);
+        $this->notifyAbout(12, 'staff.stock.low', ['product_id' => 2, 'product_name' => 'Pixel Lite']);
+        $this->notifyAbout(12, 'staff.order.new', ['order_id' => $keptOrder, 'order_number' => 'SS-KEPT']);
+        $this->notifyAbout(1, 'staff.chat.message', ['conversation_id' => 99, 'preview' => 'Hello']);
         $tester->createToken('test');
         $admin->createToken('admin');
         $this->makeAddress($scott);
@@ -148,8 +168,10 @@ class CleanTestDataCommandTest extends TestCase
     {
         $this->seedShop();
         $before = $this->counts();
-        $keptOrder = DB::table('orders')->where('user_id', 3)->value('id');
-        $keptNotifications = DB::table('notifications')->whereIn('notifiable_id', [1, 3, 9, 12])->count();
+        $keptOrder = DB::table('orders')->where('user_id', 20)->value('id');
+        $deletedOrders = DB::table('orders')->where('id', '!=', $keptOrder)->pluck('id')->all();
+        $deletedPayments = DB::table('payments')->whereIn('order_id', $deletedOrders)->pluck('id')->all();
+        $undecidedNotifications = DB::table('notifications')->where('notifiable_id', 20)->count();
         $scottAddresses = DB::table('addresses')->where('user_id', 9)->count();
         $keptProductPicture = DB::table('product_images')->where('product_id', 2)->value('path');
         $keptBannerPicture = DB::table('promotional_banners')->where('id', 3)->value('image_path');
@@ -158,8 +180,8 @@ class CleanTestDataCommandTest extends TestCase
             ->expectsConfirmation('Delete all the rows and files listed above? This cannot be undone', 'yes')
             ->assertSuccessful();
 
-        // Users: only the delete list is gone; the keep list and the undecided user stay
-        $this->assertEqualsCanonicalizing([1, 3, 9, 12], DB::table('users')->pluck('id')->all());
+        // Users: only the delete list (with 3 and 4) is gone; the keep list and the undecided user stay
+        $this->assertEqualsCanonicalizing([1, 9, 12, 20], DB::table('users')->pluck('id')->all());
         // Orders: all orders of the test users, the admin and Scott's customer account; the undecided user's order stays
         $this->assertSame([$keptOrder], DB::table('orders')->pluck('id')->all());
         $this->assertSame(1, DB::table('payments')->count());
@@ -170,9 +192,22 @@ class CleanTestDataCommandTest extends TestCase
         $this->assertSame([3], DB::table('promotional_banners')->pluck('id')->all());
         $this->assertSame([3], DB::table('flash_sales')->pluck('id')->all());
         $this->assertSame([1], DB::table('coupons')->pluck('id')->all());
-        // Notifications and tokens of deleted users only
+        // Notifications: all of deleted users; kept users lose only the ones about deleted orders, payments, products
         $this->assertSame(0, DB::table('notifications')->whereIn('notifiable_id', CleanTestData::DELETE_USERS)->count());
-        $this->assertSame($keptNotifications, DB::table('notifications')->count());
+        foreach (DB::table('notifications')->pluck('data') as $data) {
+            $params = json_decode($data, true)['params'] ?? [];
+            $this->assertNotContains($params['order_id'] ?? null, $deletedOrders);
+            $this->assertNotContains($params['payment_id'] ?? null, $deletedPayments);
+            $this->assertNotContains($params['product_id'] ?? null, [8, 14]);
+        }
+        $this->assertSame(0, DB::table('notifications')->where('type', 'staff.payment.flagged')->count());
+        $this->assertSame(['Pixel Lite'], DB::table('notifications')->where('type', 'staff.stock.low')->pluck('data')
+            ->map(fn ($data) => json_decode($data, true)['params']['product_name'])->all());
+        $this->assertTrue(DB::table('notifications')->where('notifiable_id', 12)->where('type', 'staff.order.new')
+            ->where('data->params->order_id', $keptOrder)->exists());
+        $this->assertSame(1, DB::table('notifications')->where('notifiable_id', 1)->where('type', 'staff.chat.message')->count());
+        $this->assertSame(1, DB::table('notifications')->where('notifiable_id', 1)->where('data', '{}')->count());
+        $this->assertSame($undecidedNotifications, DB::table('notifications')->where('notifiable_id', 20)->count());
         $this->assertSame([1], DB::table('personal_access_tokens')->pluck('tokenable_id')->all());
         $this->assertSame($scottAddresses, DB::table('addresses')->where('user_id', 9)->count());
         $this->assertSame(0, DB::table('addresses')->whereIn('user_id', CleanTestData::DELETE_USERS)->count());
@@ -269,7 +304,22 @@ class CleanTestDataCommandTest extends TestCase
         $this->artisan('shop:clean-test-data', ['--force' => true])
             ->expectsOutputToContain('Stopped: the data does not look like the expected test data.')
             ->expectsOutputToContain('Product 8 is "a-real-lamp"')
-            ->expectsOutputToContain('Coupon 4 (REALCODE) is not a QA coupon.')
+            ->expectsOutputToContain('Coupon 4 is REALCODE, not QAEXPIRED.')
+            ->assertFailed();
+
+        $this->assertSame($before, $this->counts());
+    }
+
+    public function test_it_stops_when_users_3_or_4_are_not_the_listed_customers(): void
+    {
+        $this->seedShop();
+        DB::table('users')->where('id', 3)->update(['name' => 'Someone Else']);
+        User::find(4)->roles()->attach(Role::where('name', 'order_staff')->value('id'));
+        $before = $this->counts();
+
+        $this->artisan('shop:clean-test-data', ['--force' => true])
+            ->expectsOutputToContain('User 3 is not "Admin Scott" with only the customer role and no orders.')
+            ->expectsOutputToContain('User 4 is not "Kingsleyy" with only the customer role and no orders.')
             ->assertFailed();
 
         $this->assertSame($before, $this->counts());
