@@ -180,6 +180,22 @@ class RecentlyViewedTest extends TestCase
         $this->assertFalse(RecentlyViewedProduct::where('product_id', $cup->id)->first()->viewed_at->isFuture());
     }
 
+    public function test_a_very_old_time_in_the_browser_list_counts_as_one_year_ago(): void
+    {
+        $lamp = $this->makeProduct(['name' => 'Lamp']);
+        $mug = $this->makeProduct(['name' => 'Mug']);
+        Sanctum::actingAs($this->makeCustomer());
+
+        // A wrong computer clock (1960 does not fit in the database) must not lose the whole list
+        $names = array_column($this->postJson('/api/v1/recently-viewed/merge', ['items' => [
+            ['product_id' => $lamp->id, 'viewed_at' => '1960-01-01T00:00:00Z'],
+            ['product_id' => $mug->id, 'viewed_at' => '2026-12-20T10:00:00Z'],
+        ]])->assertOk()->json('data'), 'name');
+
+        $this->assertSame(['Mug', 'Lamp'], $names);
+        $this->assertSame('2025-12-21 03:00:00', RecentlyViewedProduct::where('product_id', $lamp->id)->first()->viewed_at->format('Y-m-d H:i:s'));
+    }
+
     public function test_the_merge_keeps_the_limit_of_20_and_checks_its_input(): void
     {
         $customer = $this->makeCustomer();

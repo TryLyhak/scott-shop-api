@@ -29,11 +29,12 @@ class SaveFlashSaleRequest extends FormRequest
             'name' => [$required, 'string', 'max:120'],
             'name_km' => ['sometimes', 'nullable', 'string', 'max:120'],
             'description' => ['nullable', 'string', 'max:255'],
-            'starts_at' => [$required, 'date'],
+            'starts_at' => [$required, 'date', new StorableDate],
             // A new sale must end in the future. An old sale can still be edited (e.g. renamed).
             'ends_at' => [
                 $required,
                 'date',
+                new StorableDate,
                 Rule::when($this->filled('starts_at'), ['after:starts_at']),
                 Rule::when($creating, ['after:now']),
             ],

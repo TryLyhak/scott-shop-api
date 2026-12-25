@@ -3,6 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
+use App\Models\Coupon;
+use App\Models\FlashSale;
+use App\Models\PromotionalBanner;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -85,5 +88,66 @@ class ValidationLimitsTest extends TestCase
         $this->postJson("/api/v1/admin/products/{$withOptions->id}/variants", [
             'sku' => 'BIG-1', 'stock_quantity' => $tooMuch, 'attribute_value_ids' => [],
         ])->assertUnprocessable()->assertJsonValidationErrors(['stock_quantity']);
+    }
+
+    // ---- API-03: MySQL stores these dates in TIMESTAMP columns (1970 to January 2038) ----
+
+    private const DATE_MESSAGE = 'Choose a date from 1970 to 2037.';
+
+    public function test_a_coupon_date_the_database_cannot_store_gets_a_422(): void
+    {
+        Sanctum::actingAs($this->makeStaff('store_manager'));
+        $coupon = ['code' => 'DATES', 'type' => 'fixed', 'value' => 1];
+
+        $this->postJson('/api/v1/admin/coupons', $coupon + ['expires_at' => '2040-01-01T00:00:00Z'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['expires_at' => self::DATE_MESSAGE]);
+        $this->postJson('/api/v1/admin/coupons', $coupon + ['starts_at' => '1960-01-01T00:00:00Z'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['starts_at' => self::DATE_MESSAGE]);
+        // Only digits: Laravel would read it as a number of seconds, thousands of years from now
+        $this->postJson('/api/v1/admin/coupons', $coupon + ['expires_at' => '20300101000000'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['expires_at' => self::DATE_MESSAGE]);
+        $this->assertSame(0, Coupon::count());
+
+        // The last day that fits is fine, and an edit has the same limit
+        $id = $this->postJson('/api/v1/admin/coupons', $coupon + ['expires_at' => '2037-12-31T23:59:00Z'])
+            ->assertCreated()->json('data.id');
+        $this->patchJson("/api/v1/admin/coupons/{$id}", $coupon + ['expires_at' => '2038-01-01T00:00:00Z'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['expires_at' => self::DATE_MESSAGE]);
+        $this->assertSame('2037-12-31 23:59:00', Coupon::findOrFail($id)->expires_at->format('Y-m-d H:i:s'));
+    }
+
+    public function test_a_flash_sale_date_the_database_cannot_store_gets_a_422(): void
+    {
+        Sanctum::actingAs($this->makeStaff('store_manager'));
+        $sale = [
+            'name' => 'Far away', 'starts_at' => now()->addDay()->toIso8601String(), 'ends_at' => '2037-12-31T23:59:00Z',
+            'products' => [['product_id' => $this->makeProduct()->id, 'discount_type' => 'percent', 'discount_value' => 10]],
+        ];
+
+        $this->postJson('/api/v1/admin/flash-sales', ['ends_at' => '2040-01-01T00:00:00Z'] + $sale)
+            ->assertUnprocessable()->assertJsonValidationErrors(['ends_at' => self::DATE_MESSAGE]);
+        $this->postJson('/api/v1/admin/flash-sales', ['starts_at' => '1960-01-01T00:00:00Z'] + $sale)
+            ->assertUnprocessable()->assertJsonValidationErrors(['starts_at' => self::DATE_MESSAGE]);
+        $this->assertSame(0, FlashSale::count());
+
+        $this->postJson('/api/v1/admin/flash-sales', $sale)->assertCreated();
+    }
+
+    public function test_a_banner_date_the_database_cannot_store_gets_a_422(): void
+    {
+        Sanctum::actingAs($this->makeStaff('store_manager'));
+        $banner = PromotionalBanner::create(['title' => 'Dates', 'image_path' => 'banners/x.jpg', 'is_active' => false]);
+        $url = "/api/v1/admin/banners/{$banner->id}";
+
+        $this->patchJson($url, ['ends_at' => '2040-01-01T00:00'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['ends_at' => self::DATE_MESSAGE]);
+        // The message is translated
+        $this->patchJson($url, ['starts_at' => '1960-01-01T00:00'], ['Accept-Language' => 'km'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['starts_at' => 'សូមជ្រើសរើសកាលបរិច្ឆេទពីឆ្នាំ 1970 ដល់ 2037។']);
+        $this->assertNull($banner->fresh()->ends_at);
+
+        // 23:59 in Phnom Penh is 16:59 in UTC
+        $this->patchJson($url, ['ends_at' => '2037-12-31T23:59'])->assertOk();
+        $this->assertSame('2037-12-31 16:59:00', $banner->fresh()->ends_at->format('Y-m-d H:i:s'));
     }
 }

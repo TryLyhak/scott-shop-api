@@ -73,8 +73,12 @@ class AppServiceProvider extends ServiceProvider
         ]);
         // Trying reset tokens: a token is 64 random characters, this only stops noise
         RateLimiter::for('password-reset', $perIp(10));
-        // Change password while signed in: it checks the current password, so limit guessing
-        RateLimiter::for('password-change', $perUser(5));
+        // Checking the current password while signed in: limit guessing. Used by "change password"
+        // AND by the profile (a new email needs the password), so both share ONE counter.
+        // No password sent (e.g. only a new name or language) = nothing to guess, so no limit.
+        RateLimiter::for('password-change', fn (Request $request) => $request->input('current_password') === null
+            ? Limit::none()
+            : $perUser(5)($request));
 
         // The payment provider's confirmation (signature checked). One provider = few IPs.
         RateLimiter::for('payment-callback', $perIp(60));

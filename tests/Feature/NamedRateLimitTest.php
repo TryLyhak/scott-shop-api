@@ -8,6 +8,7 @@ use Tests\TestCase;
 // S1: every limited route group has its OWN named counter. (A plain "throttle:60,1"
 //     shares one counter per user across every route that uses it.)
 // S2: login is limited per IP address AND per email address.
+// SEC-02: every route that checks the current password shares one counter.
 class NamedRateLimitTest extends TestCase
 {
     public function test_the_compare_list_does_not_use_up_the_recently_viewed_limit(): void
@@ -81,5 +82,51 @@ class NamedRateLimitTest extends TestCase
 
         $this->postJson('/api/v1/auth/login', ['email' => 'person6@test.com', 'password' => 'wrong'])
             ->assertTooManyRequests();
+    }
+
+    public function test_guessing_the_password_on_the_profile_and_password_routes_shares_five_tries_a_minute(): void
+    {
+        $customer = $this->makeCustomer(['email' => 'dara@test.com', 'password' => 'Correct123']);
+        Sanctum::actingAs($customer);
+        $profile = ['name' => 'Dara', 'email' => 'dara@test.com'];
+
+        // 3 wrong passwords on the profile route, 2 on the password route
+        foreach (['Wrong1', 'Wrong2', 'Wrong3'] as $guess) {
+            $this->patchJson('/api/v1/auth/me', $profile + ['current_password' => $guess])
+                ->assertUnprocessable()->assertJsonValidationErrors(['current_password']);
+        }
+        foreach (['Wrong4', 'Wrong5'] as $guess) {
+            $this->patchJson('/api/v1/auth/password', [
+                'current_password' => $guess, 'password' => 'NewPass123', 'password_confirmation' => 'NewPass123',
+            ])->assertUnprocessable()->assertJsonValidationErrors(['current_password']);
+        }
+
+        // The 6th try is refused on both routes, even with the right password
+        $this->patchJson('/api/v1/auth/me', $profile + ['current_password' => 'Correct123'])
+            ->assertTooManyRequests()
+            ->assertHeader('Retry-After');
+        $this->patchJson('/api/v1/auth/password', [
+            'current_password' => 'Correct123', 'password' => 'NewPass123', 'password_confirmation' => 'NewPass123',
+        ])->assertTooManyRequests();
+
+        // Another customer is not blocked
+        Sanctum::actingAs($this->makeCustomer(['email' => 'sok@test.com', 'password' => 'Correct123']));
+        $this->patchJson('/api/v1/auth/me', ['name' => 'Sok', 'email' => 'new-sok@test.com', 'current_password' => 'Correct123'])
+            ->assertOk();
+    }
+
+    public function test_profile_changes_without_a_password_are_not_limited(): void
+    {
+        $customer = $this->makeCustomer(['email' => 'dara@test.com', 'password' => 'Correct123']);
+        Sanctum::actingAs($customer);
+        $profile = ['name' => 'Dara', 'email' => 'dara@test.com'];
+
+        // The app saves the language with this route: switching it often must keep working
+        for ($i = 1; $i <= 10; $i++) {
+            $this->patchJson('/api/v1/auth/me', $profile + ['language' => $i % 2 === 0 ? 'en' : 'km'])->assertOk();
+        }
+
+        // ...and those 10 changes did not use up the password tries
+        $this->patchJson('/api/v1/auth/me', $profile + ['current_password' => 'Wrong1'])->assertUnprocessable();
     }
 }

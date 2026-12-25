@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Http\Requests\StorableDate;
 use App\Models\PromotionalBanner;
 use App\Services\BannerService;
 use Illuminate\Foundation\Http\FormRequest;
@@ -44,8 +45,8 @@ class SaveBannerRequest extends FormRequest
             'link_url' => ['nullable', 'string', 'max:255', 'regex:'.self::LINK_PATTERN],
             'is_active' => ['sometimes', 'boolean'],
             // Phnom Penh time as typed in the form, e.g. 2026-12-20T09:00 (saved in UTC)
-            'starts_at' => ['nullable', 'date_format:Y-m-d\TH:i'],
-            'ends_at' => ['nullable', 'date_format:Y-m-d\TH:i'],
+            'starts_at' => ['nullable', 'date_format:Y-m-d\TH:i', new StorableDate],
+            'ends_at' => ['nullable', 'date_format:Y-m-d\TH:i', new StorableDate],
             // Only when creating: one wide picture
             'image' => $this->creating() ? BannerImageRequest::IMAGE_RULES : ['prohibited'],
         ];

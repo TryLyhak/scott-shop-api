@@ -42,8 +42,9 @@ class RecentlyViewedService
 
     /**
      * After sign-in: add the list the guest kept in the browser.
-     * Unknown or hidden products are skipped. A time in the future is treated as "now",
-     * and a product already in the account keeps its newer time.
+     * Unknown or hidden products are skipped. A time in the future is treated as "now", and a
+     * time more than a year ago as "one year ago" (a wrong clock can send a date the database
+     * cannot store). A product already in the account keeps its newer time.
      *
      * @param  list<array{product_id: int, viewed_at?: string|null}>  $items
      */
@@ -67,7 +68,7 @@ class RecentlyViewedService
             $rows[] = [
                 'user_id' => $user->id,
                 'product_id' => $item['product_id'],
-                'viewed_at' => $viewedAt->min($now)->format(self::TIME_FORMAT),
+                'viewed_at' => $viewedAt->min($now)->max($now->subYear())->format(self::TIME_FORMAT),
             ];
         }
 

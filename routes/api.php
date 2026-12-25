@@ -81,7 +81,7 @@ Route::prefix('v1')->group(function () {
     // Routes that need a logged-in user (a valid Sanctum token)
     Route::middleware('auth:sanctum', 'active')->group(function () {
         Route::get('/auth/me', [AuthController::class, 'me']);
-        Route::patch('/auth/me', [AuthController::class, 'updateProfile']);
+        Route::patch('/auth/me', [AuthController::class, 'updateProfile'])->middleware('throttle:password-change');
         Route::patch('/auth/password', [AuthController::class, 'changePassword'])->middleware('throttle:password-change');
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::get('/cart', [CartController::class, 'show']);
