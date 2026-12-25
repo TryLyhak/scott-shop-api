@@ -12,7 +12,8 @@ class AuditLog extends Model
 
     // The areas the audit page can filter by, and the action prefixes of each one
     public const AREAS = [
-        'product' => ['product.', 'product_variant.', 'product_image.'],
+        // Attributes (Size, Color...) and their values belong to the product setup
+        'product' => ['product.', 'product_variant.', 'product_image.', 'attribute.', 'attribute_value.'],
         'category' => ['category.'],
         'order' => ['order.'],
         'payment' => ['payment.'],

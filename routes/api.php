@@ -117,15 +117,15 @@ Route::prefix('v1')->group(function () {
         Route::delete('/wishlist/{product}', [WishlistController::class, 'destroy']);
         // Recently viewed products (each user only ever sees their own list)
         Route::get('/recently-viewed', [RecentlyViewedController::class, 'index']);
-        Route::post('/recently-viewed/merge', [RecentlyViewedController::class, 'merge'])->middleware('throttle:10,1');
+        Route::post('/recently-viewed/merge', [RecentlyViewedController::class, 'merge'])->middleware('throttle:recently-viewed-merge');
         Route::post('/recently-viewed/{product}', [RecentlyViewedController::class, 'store'])
             ->whereNumber('product')
-            ->middleware('throttle:60,1');
+            ->middleware('throttle:recently-viewed');
         Route::delete('/recently-viewed', [RecentlyViewedController::class, 'destroy']);
         // The compare list (each user only ever sees and changes their own; at most 4)
         Route::get('/compare', [CompareController::class, 'index']);
-        Route::post('/compare/merge', [CompareController::class, 'merge'])->middleware('throttle:10,1');
-        Route::post('/compare/{product}', [CompareController::class, 'store'])->whereNumber('product')->middleware('throttle:60,1');
+        Route::post('/compare/merge', [CompareController::class, 'merge'])->middleware('throttle:compare-merge');
+        Route::post('/compare/{product}', [CompareController::class, 'store'])->whereNumber('product')->middleware('throttle:compare');
         Route::delete('/compare/{product}', [CompareController::class, 'destroy'])->whereNumber('product');
         Route::delete('/compare', [CompareController::class, 'clear']);
         // Reviews (only customers with a delivered order can write one)
@@ -161,9 +161,9 @@ Route::prefix('v1')->group(function () {
     // Everything the home page shows (featured, new arrivals, best sellers, categories)
     Route::get('/home', [HomeController::class, 'index']);
     // A few products by id, e.g. a guest's recently viewed list (before {slug}, or "lookup" would be read as a slug)
-    Route::get('/products/lookup', [ProductController::class, 'lookup'])->middleware('throttle:60,1');
+    Route::get('/products/lookup', [ProductController::class, 'lookup'])->middleware('throttle:product-lookup');
     // Compare up to 4 products side by side (public; before /products/{slug})
-    Route::get('/products/compare', [CompareController::class, 'products'])->middleware('throttle:60,1');
+    Route::get('/products/compare', [CompareController::class, 'products'])->middleware('throttle:product-compare');
 
     Route::get('/products/{slug}', [ProductController::class, 'show']);
     // The approved reviews of a product (public)
@@ -270,7 +270,7 @@ Route::prefix('v1')->group(function () {
             ->middleware('permission:reports.view')
             ->whereIn('type', ReportService::TYPES);
         Route::get('/reports/{type}/export', [ReportController::class, 'export'])
-            ->middleware(['permission:reports.export', 'throttle:20,1'])
+            ->middleware(['permission:reports.export', 'throttle:report-export'])
             ->whereIn('type', ReportService::TYPES);
         Route::get('/categories', [AdminCategoryController::class, 'index'])
             ->middleware('permission:categories.view');

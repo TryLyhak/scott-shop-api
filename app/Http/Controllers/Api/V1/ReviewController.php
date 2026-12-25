@@ -7,6 +7,8 @@ use App\Http\Requests\ReviewRequest;
 use App\Http\Resources\ReviewResource;
 use App\Models\Product;
 use App\Models\Review;
+use App\Notifications\NewReviewForStaff;
+use App\Services\NotificationService;
 use App\Services\ReviewService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -14,7 +16,10 @@ use Illuminate\Http\Request;
 
 class ReviewController extends Controller
 {
-    public function __construct(private ReviewService $reviews) {}
+    public function __construct(
+        private ReviewService $reviews,
+        private NotificationService $notifications,
+    ) {}
 
     // GET /products/{slug}/reviews (public): the approved reviews of a product
     public function index(string $slug)
@@ -89,6 +94,9 @@ class ReviewController extends Controller
             // Two requests at the same moment: the unique index stopped the second one
             return $conflict;
         }
+
+        // Staff who moderate reviews see that a new one waits for their approval
+        $this->notifications->toStaffWith('reviews.moderate', new NewReviewForStaff($review, $product));
 
         return response()->json([
             'message' => __('shop.review.thanks'),

@@ -14,7 +14,13 @@ class OrderController extends Controller
     // GET /api/v1/orders  (needs a login): the customer's own orders, newest first
     public function index(Request $request): AnonymousResourceCollection
     {
-        $orders = $request->user()->orders()->with('items')->latest('id')->paginate(10);
+        // has_open_payment_flag: one query for the whole page, instead of one per order
+        // (OrderResource needs it to decide "can_cancel")
+        $orders = $request->user()->orders()
+            ->with('items')
+            ->withExists(['payments as has_open_payment_flag' => fn ($query) => $query->withOpenFlag()])
+            ->latest('id')
+            ->paginate(10);
 
         return OrderResource::collection($orders);
     }

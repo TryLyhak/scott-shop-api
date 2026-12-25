@@ -47,8 +47,21 @@ class AppServiceProvider extends ServiceProvider
         $perIp = fn (int $perMinute) => fn (Request $request) => Limit::perMinute($perMinute)
             ->by((string) $request->ip());
 
-        // Slows down password guessing and mass account creation
-        RateLimiter::for('login', $perIp(5));
+        // The email as a counter key: "Target@x.com " = "target@x.com". The limit runs BEFORE
+        // validation, so anything that is not text (e.g. a list) becomes '' instead of a 500.
+        $emailKey = function (Request $request): string {
+            $email = $request->input('email');
+
+            return 'email:'.(is_string($email) ? mb_strtolower(trim($email)) : '');
+        };
+
+        // Slows down password guessing and mass account creation.
+        // Login: per IP address, AND per email address, so one account cannot be attacked
+        // from many IP addresses (10 tries in 15 minutes; "Target@x.com " = "target@x.com").
+        RateLimiter::for('login', fn (Request $request) => [
+            Limit::perMinute(5)->by('ip:'.$request->ip()),
+            Limit::perMinutes(15, 10)->by($emailKey($request)),
+        ]);
         RateLimiter::for('register', $perIp(5));
 
         // Forgot password: per IP, AND per email address, so nobody can flood one inbox
@@ -56,7 +69,7 @@ class AppServiceProvider extends ServiceProvider
         // account within 60 seconds (auth.passwords.users.throttle).
         RateLimiter::for('password-forgot', fn (Request $request) => [
             Limit::perMinute(5)->by('ip:'.$request->ip()),
-            Limit::perHour(5)->by('email:'.mb_strtolower(trim((string) $request->input('email')))),
+            Limit::perHour(5)->by($emailKey($request)),
         ]);
         // Trying reset tokens: a token is 64 random characters, this only stops noise
         RateLimiter::for('password-reset', $perIp(10));
@@ -77,6 +90,19 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('review-create', $perUser(10));
         RateLimiter::for('review-update', $perUser(20));
         RateLimiter::for('chat-send', $perUser(20)); // customers and staff
+
+        // Lists the shop keeps for each customer (each has its own counter)
+        RateLimiter::for('recently-viewed', $perUser(60));
+        RateLimiter::for('recently-viewed-merge', $perUser(10));
+        RateLimiter::for('compare', $perUser(60));
+        RateLimiter::for('compare-merge', $perUser(10));
+
+        // Public product lookups (a guest's recently viewed list, the compare page)
+        RateLimiter::for('product-lookup', $perUser(60));
+        RateLimiter::for('product-compare', $perUser(60));
+
+        // Admin: report downloads build big files
+        RateLimiter::for('report-export', $perUser(20));
 
         // Admin actions with money or passwords
         RateLimiter::for('loyalty-adjust', $perUser(30));

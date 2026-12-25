@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Notifications\OrderCancelledForStaff;
 use App\Notifications\OrderStatusChanged;
 use App\Notifications\PaymentConfirmed;
 use Illuminate\Support\Facades\DB;
@@ -54,6 +55,9 @@ class OrderService
             }
 
             $this->cancelLocked($order, 'Cancelled by the customer', null, 'order_cancelled');
+
+            // Staff who follow orders see it in their bell (saved with the cancel, or rolled back with it)
+            app(NotificationService::class)->toStaffWith('orders.view', new OrderCancelledForStaff($order));
 
             return $order->load(['items', 'statusHistories', 'payments.refund']);
         });
@@ -140,6 +144,9 @@ class OrderService
      */
     private function closeUnpaidReturnLocked(Order $order, User $staff): void
     {
+        // Coupon row first, then the products (the same lock order as checkout)
+        app(CouponService::class)->lockFor($order);
+
         $alreadyRestocked = StockMovement::where('order_id', $order->id)
             ->where('reason', 'order_returned')
             ->exists();
@@ -282,6 +289,9 @@ class OrderService
     public function cancelLocked(Order $order, ?string $note, ?int $changedBy, string $stockReason): void
     {
         $from = $order->status;
+
+        // Coupon row first, then the products (the same lock order as checkout)
+        app(CouponService::class)->lockFor($order);
 
         $this->restockLocked($order, $stockReason, $changedBy ? User::find($changedBy) : null);
 

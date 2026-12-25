@@ -222,7 +222,9 @@ class CartService
         // A customer without a cart simply has no items
         $items = $cart
             ? $cart->items()
-                ->with(['product.images', 'product.category.parent', 'product.'.FlashSaleService::RELATION, 'variant.values.attribute'])
+                // Everything each line needs, loaded once for the whole cart (no query per line).
+                // product.variants: the product card shows all options of a product with options.
+                ->with(['product.images', 'product.category.parent', 'product.variants.values.attribute', 'product.'.FlashSaleService::RELATION, 'variant.values.attribute'])
                 ->orderBy('id')
                 ->get()
             : collect();

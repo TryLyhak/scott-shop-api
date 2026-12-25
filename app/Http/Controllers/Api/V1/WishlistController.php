@@ -20,7 +20,8 @@ class WishlistController extends Controller
     {
         $items = $this->wishlistOf($request)
             ->items()
-            ->with(['product.category.parent', 'product.images', 'product.'.FlashSaleService::RELATION])
+            // Every relation the product card needs, loaded once for the whole list (no query per product)
+            ->with(['product.category.parent', 'product.images', 'product.variants.values.attribute', 'product.'.FlashSaleService::RELATION])
             ->latest()
             ->get();
 

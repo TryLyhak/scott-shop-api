@@ -47,7 +47,7 @@ class UpdateProductRequest extends FormRequest
             // Stock is set when the product is created. After that it changes only through
             // "Adjust stock" (with a reason), so every change is in the stock history.
             'stock_quantity' => ['prohibited'],
-            'low_stock_threshold' => ['sometimes', 'required', 'integer', 'min:0'],
+            'low_stock_threshold' => ['sometimes', 'required', 'integer', 'min:0', 'max:1000000'],
             'is_featured' => ['sometimes', 'required', 'boolean'],
             // true = price and stock live on the variants
             'has_variants' => ['sometimes', 'required', 'boolean'],

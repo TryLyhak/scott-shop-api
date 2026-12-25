@@ -19,8 +19,7 @@ class OrderResource extends JsonResource
             'payment_expires_at' => $this->payment_expires_at,
             // The customer can cancel only a pending order that has not been paid
             // (and not while staff check money the customer already sent)
-            'can_cancel' => $this->status === 'pending' && $this->payment_status === 'pending'
-                && ! ($this->relationLoaded('payments') ? $this->payments->contains(fn (Payment $payment) => $payment->hasOpenFlag()) : $this->payments()->withOpenFlag()->exists()),
+            'can_cancel' => $this->status === 'pending' && $this->payment_status === 'pending' && ! $this->hasOpenPaymentFlag(),
             'subtotal' => (float) $this->subtotal,
             'delivery_fee' => (float) $this->delivery_fee,
             'discount_total' => (float) $this->discount_total,
@@ -103,5 +102,20 @@ class OrderResource extends JsonResource
     private function stillToPay(Payment $payment): bool
     {
         return $payment->status === 'pending' && ! $payment->hasOpenFlag();
+    }
+
+    // Is staff checking money for this order? Read from what the controller already loaded
+    // (the list loads "has_open_payment_flag", the detail page loads the payments).
+    private function hasOpenPaymentFlag(): bool
+    {
+        if (array_key_exists('has_open_payment_flag', $this->resource->getAttributes())) {
+            return (bool) $this->resource->getAttribute('has_open_payment_flag');
+        }
+
+        if ($this->resource->relationLoaded('payments')) {
+            return $this->payments->contains(fn (Payment $payment) => $payment->hasOpenFlag());
+        }
+
+        return $this->payments()->withOpenFlag()->exists();
     }
 }

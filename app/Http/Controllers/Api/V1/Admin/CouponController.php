@@ -63,15 +63,35 @@ class CouponController extends Controller
     // PATCH /admin/coupons/{coupon}
     public function update(SaveCouponRequest $request, Coupon $coupon): AdminCouponResource
     {
+        $before = $this->auditValues($coupon);
+        $descriptionBefore = $coupon->description;
         $coupon->update($this->cleanData($request->validated()));
+        $after = $this->auditValues($coupon->refresh());
 
-        app(AuditLogger::class)->record(
-            $request->user(),
-            'coupon.updated',
-            "Updated coupon {$coupon->code}.",
-            $coupon,
-            ['changed' => array_keys($coupon->getChanges())],
-        );
+        // Only what really changed, with the old and new values (like delivery zones)
+        $changes = [];
+        foreach ($after as $field => $value) {
+            if ($value !== $before[$field]) {
+                $changes[$field] = ['from' => $before[$field], 'to' => $value];
+            }
+        }
+
+        // "fields" names everything that changed. The description can be a long text:
+        // it is only named there, never copied (the same shape as product edits).
+        $fields = array_keys($changes);
+        if ($coupon->description !== $descriptionBefore) {
+            $fields[] = 'description';
+        }
+
+        if ($fields) {
+            app(AuditLogger::class)->record(
+                $request->user(),
+                'coupon.updated',
+                "Updated coupon {$coupon->code}: ".implode(', ', $fields).'.',
+                $coupon,
+                ['fields' => $fields, 'changes' => $changes],
+            );
+        }
 
         return new AdminCouponResource($coupon);
     }
@@ -95,6 +115,30 @@ class CouponController extends Controller
         $coupon->delete();
 
         return response()->json(['message' => 'The coupon was deleted.']);
+    }
+
+    /**
+     * The short values the audit trail compares, with the same types before and after.
+     * A coupon has no secret, but the free-text description is left out on purpose.
+     *
+     * @return array<string, mixed>
+     */
+    private function auditValues(Coupon $coupon): array
+    {
+        $money = fn ($value) => $value !== null ? (float) $value : null;
+
+        return [
+            // Not "type": the audit page already uses that label for report exports
+            'discount_type' => $coupon->type,
+            'value' => (float) $coupon->value,
+            'min_subtotal' => $money($coupon->min_subtotal),
+            'max_discount' => $money($coupon->max_discount),
+            'starts_at' => $coupon->starts_at?->toIso8601String(),
+            'expires_at' => $coupon->expires_at?->toIso8601String(),
+            'usage_limit' => $coupon->usage_limit,
+            'per_customer_limit' => $coupon->per_customer_limit,
+            'is_active' => (bool) $coupon->is_active,
+        ];
     }
 
     // A cap only makes sense for a percent discount

@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Notifications\LowStockAlert;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -29,7 +30,10 @@ class StockService
         'variant_deleted',  // an option with stock was deleted (and the product's old stock when it was the last option)
     ];
 
-    public function __construct(private AuditLogger $audit) {}
+    public function __construct(
+        private AuditLogger $audit,
+        private NotificationService $notifications,
+    ) {}
 
     /**
      * Adds (+) or takes (-) stock and writes the history row.
@@ -59,7 +63,29 @@ class StockService
             $row->increment('stock_quantity', $change);
         }
 
-        return $this->write($product, $variant, $before, $after, $reason, $order, $staff, $note);
+        $movement = $this->write($product, $variant, $before, $after, $reason, $order, $staff, $note);
+
+        $this->warnWhenLow($product, $before, $after, $reason, $movement->variant_label);
+
+        return $movement;
+    }
+
+    /**
+     * LOW STOCK: warns staff (inventory.update) only when THIS change pushes the stock over
+     * the line: above the threshold before, at or below it after. Stock that was already low
+     * sends no new warning; after it goes back above (a return, a refund, a manual adjustment),
+     * the next drop warns again. A deleted option leaves the shop, so it needs no warning.
+     * Saved in the caller's transaction: rolled back together with the stock change.
+     */
+    private function warnWhenLow(Product $product, int $before, int $after, string $reason, ?string $variantLabel): void
+    {
+        $threshold = (int) $product->low_stock_threshold;
+
+        if ($reason === 'variant_deleted' || ! ($before > $threshold && $after <= $threshold)) {
+            return;
+        }
+
+        $this->notifications->toStaffWith('inventory.update', new LowStockAlert($product, $variantLabel, $after));
     }
 
     /** A new product or option starts with stock: one history row from 0 to its quantity */

@@ -15,22 +15,23 @@ class StoreProductRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'category_id'         => ['required', 'integer', 'exists:categories,id'],
-            'name'                => ['required', 'string', 'max:255'],
-            'name_km'             => ['nullable', 'string', 'max:255'],
+            'category_id' => ['required', 'integer', 'exists:categories,id'],
+            'name' => ['required', 'string', 'max:255'],
+            'name_km' => ['nullable', 'string', 'max:255'],
             // Optional: if empty, the controller builds it from the name
-            'slug'                => ['nullable', 'string', 'max:255', 'alpha_dash', 'unique:products,slug'],
-            'description'         => ['nullable', 'string'],
-            'description_km'      => ['nullable', 'string'],
-            'brand'               => ['nullable', 'string', 'max:255'],
-            'price'               => ['required', 'numeric', 'min:0', 'max:99999999.99'],
+            'slug' => ['nullable', 'string', 'max:255', 'alpha_dash', 'unique:products,slug'],
+            'description' => ['nullable', 'string'],
+            'description_km' => ['nullable', 'string'],
+            'brand' => ['nullable', 'string', 'max:255'],
+            'price' => ['required', 'numeric', 'min:0', 'max:99999999.99'],
             // A sale price must be lower than the normal price
-            'sale_price'          => ['nullable', 'numeric', 'min:0', 'lt:price'],
-            'sku'                 => ['nullable', 'string', 'max:255', 'unique:products,sku'],
-            'stock_quantity'      => ['nullable', 'integer', 'min:0'],
-            'low_stock_threshold' => ['nullable', 'integer', 'min:0'],
-            'is_featured'         => ['nullable', 'boolean'],
-            'status'              => ['nullable', 'in:draft,active,archived'],
+            'sale_price' => ['nullable', 'numeric', 'min:0', 'lt:price'],
+            'sku' => ['nullable', 'string', 'max:255', 'unique:products,sku'],
+            // The same maximum as an option's stock (SaveProductVariantRequest)
+            'stock_quantity' => ['nullable', 'integer', 'min:0', 'max:1000000'],
+            'low_stock_threshold' => ['nullable', 'integer', 'min:0', 'max:1000000'],
+            'is_featured' => ['nullable', 'boolean'],
+            'status' => ['nullable', 'in:draft,active,archived'],
         ];
     }
 }

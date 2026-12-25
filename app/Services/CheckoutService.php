@@ -9,7 +9,6 @@ use App\Models\Payment;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
-use App\Notifications\LowStockAlert;
 use App\Notifications\NewOrderForStaff;
 use App\Notifications\OrderPlaced;
 use App\Payments\PaymentManager;
@@ -236,7 +235,6 @@ class CheckoutService
             ]);
 
             // 9. Copy each product into the order and deduct its stock
-            $lowStockAlerts = [];
             foreach ($lines as [$product, $variant, $quantity, $unitCents, $lineCents, $flashSale]) {
                 $order->items()->create([
                     'product_id' => $product->id,
@@ -252,22 +250,9 @@ class CheckoutService
                     'line_total' => $lineCents / 100,
                 ]);
 
-                // VARIANT: the stock of a variant line comes from the variant
-                $stockBefore = $variant ? $variant->stock_quantity : $product->stock_quantity;
-
                 // The rows are locked above; this also writes the stock history
+                // and warns staff when the stock crosses the low-stock line (StockService)
                 $this->stock->change($product, $variant, -$quantity, 'order_placed', $order);
-
-                // LOW STOCK: warn staff only when THIS order pushes the stock over the line
-                // (it was above the threshold, now it is at or below it). An item that was
-                // already low does not send the same alert again on every order.
-                $stockAfter = $stockBefore - $quantity;
-                $threshold = $product->low_stock_threshold;
-
-                if ($stockBefore > $threshold && $stockAfter <= $threshold) {
-                    $label = $variant ? $this->variantLabel($variant) : null;
-                    $lowStockAlerts[] = new LowStockAlert($product, $label, $stockAfter);
-                }
             }
             // 9b. Record the coupon use (the coupon row is locked, so the limits stay true)
             if ($coupon) {
@@ -314,10 +299,6 @@ class CheckoutService
             // (if anything above fails, they are rolled back with the order)
             $user->notify(new OrderPlaced($order));
             $this->notifications->toStaffWith('orders.view', new NewOrderForStaff($order));
-
-            foreach ($lowStockAlerts as $alert) {
-                $this->notifications->toStaffWith('inventory.update', $alert);
-            }
 
             return [$order->load(['items', 'payments.refund']), true];
         });

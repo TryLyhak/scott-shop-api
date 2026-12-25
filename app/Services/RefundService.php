@@ -108,6 +108,10 @@ class RefundService
             // Extra safety: an order's items are put back by a refund only once
             $alreadyRestocked = StockMovement::where('order_id', $order->id)->where('reason', 'refund_restock')->exists();
             $restocked = $wantsRestock && ! $alreadyRestocked;
+
+            // Coupon row first, then the products (the same lock order as checkout)
+            app(CouponService::class)->lockFor($order);
+
             if ($restocked) {
                 $this->orders->restockLocked($order, 'refund_restock', $staff);
             }

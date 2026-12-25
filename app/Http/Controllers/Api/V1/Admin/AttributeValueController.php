@@ -6,16 +6,23 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\SaveAttributeValueRequest;
 use App\Models\AttributeValue;
 use App\Models\ProductAttribute;
+use App\Services\AuditLogger;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 // The values of one attribute: S, M, L / Red, Blue...
 class AttributeValueController extends Controller
 {
     // POST /api/v1/admin/attributes/{attribute}/values  (needs products.update)
-    public function store(SaveAttributeValueRequest $request, ProductAttribute $attribute): JsonResponse
+    public function store(SaveAttributeValueRequest $request, AuditLogger $audit, ProductAttribute $attribute): JsonResponse
     {
         $value = $attribute->values()->create($request->validated());
+
+        $audit->record($request->user(), 'attribute_value.created', "Added the value {$value->value} to {$attribute->name}.", $value, [
+            'attribute' => $attribute->name,
+            'value' => $value->value,
+        ]);
 
         return response()->json([
             'message' => 'Attribute value created successfully',
@@ -24,9 +31,23 @@ class AttributeValueController extends Controller
     }
 
     // PATCH /api/v1/admin/attributes/{attribute}/values/{value}  (needs products.update)
-    public function update(SaveAttributeValueRequest $request, ProductAttribute $attribute, AttributeValue $value): JsonResponse
+    public function update(SaveAttributeValueRequest $request, AuditLogger $audit, ProductAttribute $attribute, AttributeValue $value): JsonResponse
     {
-        $value->update($request->validated());
+        $value->fill($request->validated());
+
+        // Only what really changed, with the old and new values (short texts only)
+        $changes = [];
+        foreach (array_keys($value->getDirty()) as $field) {
+            $changes[$field] = ['from' => $value->getOriginal($field), 'to' => $value->getAttribute($field)];
+        }
+
+        $value->save();
+
+        if ($changes) {
+            $audit->record($request->user(), 'attribute_value.updated', "Updated the value {$value->value} of {$attribute->name}: ".implode(', ', array_keys($changes)).'.', $value, [
+                'changes' => $changes,
+            ]);
+        }
 
         return response()->json([
             'message' => 'Attribute value updated successfully',
@@ -35,7 +56,7 @@ class AttributeValueController extends Controller
     }
 
     // DELETE /api/v1/admin/attributes/{attribute}/values/{value}  (needs products.update)
-    public function destroy(ProductAttribute $attribute, AttributeValue $value): JsonResponse
+    public function destroy(Request $request, AuditLogger $audit, ProductAttribute $attribute, AttributeValue $value): JsonResponse
     {
         $variantCount = $value->variants()->count();
 
@@ -57,6 +78,12 @@ class AttributeValueController extends Controller
 
             throw $e;
         }
+
+        // Written only after the delete worked (a refused delete changed nothing)
+        $audit->record($request->user(), 'attribute_value.deleted', "Deleted the value {$value->value} of {$attribute->name}.", $value, [
+            'attribute' => $attribute->name,
+            'value' => $value->value,
+        ]);
 
         return response()->json(['message' => 'Attribute value deleted successfully']);
     }

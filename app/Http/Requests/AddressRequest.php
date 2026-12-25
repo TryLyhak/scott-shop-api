@@ -25,7 +25,7 @@ class AddressRequest extends FormRequest
             'phone' => [$required, 'string', 'regex:/^\+?[0-9 \-]{8,20}$/'],
             'province' => [$required, Rule::in(config('shop.provinces'))],
             'district' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'address_line' => [$required, 'string', 'max:500'],
+            'address_line' => [$required, 'string', 'max:255'], // the database column holds 255
             'is_default' => ['sometimes', 'boolean'],
         ];
     }

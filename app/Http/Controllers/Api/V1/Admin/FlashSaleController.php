@@ -68,7 +68,7 @@ class FlashSaleController extends Controller
             [
                 'starts_at' => $sale->starts_at->toIso8601String(),
                 'ends_at' => $sale->ends_at->toIso8601String(),
-                'product_ids' => $sale->items()->pluck('product_id')->all(),
+                'products' => $this->productLines($sale),
             ],
         );
 
@@ -80,20 +80,47 @@ class FlashSaleController extends Controller
     // PATCH /admin/flash-sales/{flashSale}: any fields, e.g. only {"is_active": false} to switch it off
     public function update(SaveFlashSaleRequest $request, FlashSale $flashSale): AdminFlashSaleResource
     {
-        $sale = $this->flashSales->save($flashSale, $request->validated());
+        $before = $this->auditValues($flashSale);
+        $descriptionBefore = $flashSale->description;
 
-        $changed = array_keys($sale->getChanges());
-        if ($request->has('products')) {
-            $changed[] = 'products';
+        $sale = $this->flashSales->save($flashSale, $request->validated());
+        $after = $this->auditValues($sale->refresh());
+
+        // Only what really changed, with the old and new values (like delivery zones)
+        $changes = [];
+        foreach ($after as $field => $value) {
+            if ($value !== $before[$field]) {
+                $changes[$field] = ['from' => $before[$field], 'to' => $value];
+            }
         }
 
-        app(AuditLogger::class)->record(
-            $request->user(),
-            'flash_sale.updated',
-            "Updated flash sale {$sale->name}.",
-            $sale,
-            ['changed' => array_values(array_diff($changed, ['updated_at']))],
-        );
+        // The product list has its own key: "changes" keeps simple values only
+        // (the audit page shows each of them as "old -> new")
+        $metadata = [];
+        if (isset($changes['products'])) {
+            $metadata['products'] = $changes['products'];
+            unset($changes['products']);
+        }
+
+        // "fields" names everything that changed. The description can be a long text:
+        // it is only named there, never copied (the same shape as product edits).
+        $fields = array_keys($changes);
+        if (isset($metadata['products'])) {
+            $fields[] = 'products';
+        }
+        if ($sale->description !== $descriptionBefore) {
+            $fields[] = 'description';
+        }
+
+        if ($fields) {
+            app(AuditLogger::class)->record(
+                $request->user(),
+                'flash_sale.updated',
+                "Updated flash sale {$sale->name}: ".implode(', ', $fields).'.',
+                $sale,
+                ['fields' => $fields, 'changes' => $changes] + $metadata,
+            );
+        }
 
         return new AdminFlashSaleResource($sale->load('items.product'));
     }
@@ -117,5 +144,41 @@ class FlashSaleController extends Controller
         $flashSale->delete();
 
         return response()->json(['message' => 'The flash sale was deleted.']);
+    }
+
+    /**
+     * The values the audit trail compares, with the same types before and after.
+     * "products" lists each product with its discount.
+     *
+     * @return array<string, mixed>
+     */
+    private function auditValues(FlashSale $sale): array
+    {
+        return [
+            'name' => $sale->name,
+            'name_km' => $sale->name_km,
+            'starts_at' => $sale->starts_at->toIso8601String(),
+            'ends_at' => $sale->ends_at->toIso8601String(),
+            'is_active' => (bool) $sale->is_active,
+            'products' => $this->productLines($sale),
+        ];
+    }
+
+    /**
+     * Each product of the sale with its discount, in product id order.
+     *
+     * @return list<array{product_id: int, discount_type: string, discount_value: float}>
+     */
+    private function productLines(FlashSale $sale): array
+    {
+        return $sale->items()
+            ->reorder('product_id')
+            ->get(['product_id', 'discount_type', 'discount_value'])
+            ->map(fn ($item) => [
+                'product_id' => (int) $item->product_id,
+                'discount_type' => $item->discount_type,
+                'discount_value' => (float) $item->discount_value,
+            ])
+            ->all();
     }
 }

@@ -113,9 +113,31 @@ class CouponService
         ]);
     }
 
+    /**
+     * LOCK ORDER: locks the order's coupon row, BEFORE any product row.
+     * Checkout locks the coupon row first and the products after it. Code that gives a coupon
+     * use back (cancel, unpaid return, refund) calls this before it puts stock back, so both
+     * lock in the same order: they can wait for each other, but never deadlock. A checkout
+     * with this coupon also waits until the use is given back, so it counts the freed use.
+     */
+    public function lockFor(Order $order): void
+    {
+        if ($order->coupon_id !== null) {
+            Coupon::whereKey($order->coupon_id)->lockForUpdate()->first();
+        }
+    }
+
     // A cancelled order gives its coupon use back (safe to call more than once)
     public function release(Order $order): void
     {
+        // An order without a coupon has no use to give back. Skipping the UPDATE matters:
+        // an UPDATE that finds no row locks the index GAP where every new order's coupon use
+        // goes, so checkouts with a coupon would wait for this transaction (or deadlock).
+        // Checkout always saves coupon_id together with the coupon use row.
+        if ($order->coupon_id === null) {
+            return;
+        }
+
         CouponUsage::where('order_id', $order->id)
             ->whereNull('released_at')
             ->update(['released_at' => now()]);
