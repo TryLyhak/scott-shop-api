@@ -449,6 +449,58 @@ class ProductVariantTest extends TestCase
         $this->assertDatabaseCount('audit_logs', 1);
     }
 
+    // Review finding B7: the product kept its old stock from before it had options, and that
+    // stock came back to life when the last option was deleted
+    public function test_deleting_the_last_option_sets_the_product_stock_to_zero_with_stock_history(): void
+    {
+        $product = $this->variantProduct(['stock_quantity' => 7]);
+        $variant = $this->makeVariant($product, [$this->valueId('size', 'M')], ['stock_quantity' => 4]);
+        $staff = $this->makeStaff('product_manager');
+
+        Sanctum::actingAs($staff);
+
+        $this->deleteJson($this->variantUrl($product, $variant))->assertOk()->assertJsonPath('has_variants', false);
+
+        $this->assertSame(0, $product->fresh()->stock_quantity);
+        // The option's 4 left the stock with it (the option row is gone, its name stays in the history)
+        $this->assertDatabaseHas('stock_movements', [
+            'product_id' => $product->id,
+            'variant_id' => null,
+            'variant_label' => 'M',
+            'change' => -4,
+            'quantity_before' => 4,
+            'quantity_after' => 0,
+            'reason' => 'variant_deleted',
+            'user_id' => $staff->id,
+        ]);
+        // And the product's old 7 went to 0
+        $this->assertDatabaseHas('stock_movements', [
+            'product_id' => $product->id,
+            'variant_label' => null,
+            'change' => -7,
+            'quantity_before' => 7,
+            'quantity_after' => 0,
+            'reason' => 'variant_deleted',
+        ]);
+    }
+
+    public function test_deleting_an_option_with_stock_is_recorded_in_the_stock_history(): void
+    {
+        $product = $this->variantProduct(['stock_quantity' => 0]);
+        $medium = $this->makeVariant($product, [$this->valueId('size', 'M')], ['stock_quantity' => 3]);
+        $empty = $this->makeVariant($product, [$this->valueId('size', 'L')], ['stock_quantity' => 0]);
+        $this->makeVariant($product, [$this->valueId('size', 'XL')]);
+
+        Sanctum::actingAs($this->makeStaff('product_manager'));
+
+        $this->deleteJson($this->variantUrl($product, $medium))->assertOk()->assertJsonPath('has_variants', true);
+        $this->deleteJson($this->variantUrl($product, $empty))->assertOk();
+
+        // One history row for the option that had stock; none for the empty one or the product (already 0)
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertDatabaseHas('stock_movements', ['variant_label' => 'M', 'change' => -3, 'reason' => 'variant_deleted']);
+    }
+
     public function test_variants_cannot_be_switched_off_while_the_product_still_has_variants(): void
     {
         $product = $this->variantProduct();

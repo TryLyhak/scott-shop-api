@@ -257,6 +257,47 @@ class FlashSaleTest extends TestCase
         ]);
     }
 
+    // Review finding B6: a fixed discount as big as the cheapest option's price made that option free
+    public function test_a_fixed_discount_cannot_make_the_product_or_one_of_its_options_free(): void
+    {
+        // A T-shirt for $20 with three options: M uses the product price ($20), L costs $12,
+        // and XL costs $5 but is switched off (customers cannot buy it, so it does not count)
+        $shirt = $this->makeProduct(['price' => 20, 'has_variants' => true]);
+        $size = ProductAttribute::firstOrCreate(['slug' => 'size'], ['name' => 'Size']);
+        foreach ([['M', null, true], ['L', 12, true], ['XL', 5, false]] as [$value, $price, $active]) {
+            $variant = ProductVariant::create([
+                'product_id' => $shirt->id,
+                'sku' => "SHIRT-{$value}",
+                'price' => $price,
+                'stock_quantity' => 5,
+                'is_active' => $active,
+            ]);
+            $variant->values()->attach(AttributeValue::firstOrCreate(['attribute_id' => $size->id, 'value' => $value])->id);
+        }
+        $mug = $this->makeProduct(['price' => 30]);
+
+        Sanctum::actingAs($this->makeStaff('store_manager'));
+
+        $line = fn (Product $product, float $value) => ['products' => [
+            ['product_id' => $product->id, 'discount_type' => 'fixed', 'discount_value' => $value],
+        ]];
+
+        // Equal to, or more than, the cheapest price the customer can buy: refused
+        foreach ([[$shirt, 12], [$shirt, 15], [$mug, 30], [$mug, 31]] as [$product, $value]) {
+            $this->postJson('/api/v1/admin/flash-sales', $this->salePayload($product, $line($product, $value)))
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('products.0.discount_value');
+        }
+        $this->assertSame(0, FlashSale::count());
+
+        // Just under it: accepted
+        $this->postJson('/api/v1/admin/flash-sales', $this->salePayload($shirt, $line($shirt, 11.99)))->assertCreated();
+        $this->postJson('/api/v1/admin/flash-sales', $this->salePayload($mug, $line($mug, 29.99) + [
+            'starts_at' => '2026-12-14T00:00:00Z',
+            'ends_at' => '2026-12-15T00:00:00Z',
+        ]))->assertCreated();
+    }
+
     public function test_invalid_sales_are_refused(): void
     {
         $product = $this->makeProduct();

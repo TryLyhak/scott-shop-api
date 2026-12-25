@@ -161,6 +161,27 @@ class AuditTest extends TestCase
         $this->getJson("/api/v1/admin/audit-logs?date_from={$fiveDaysAgo}&date_to=2000-01-01")->assertUnprocessable();
     }
 
+    // Review finding Q1: the date filter uses Phnom Penh days (UTC+7), not UTC days
+    public function test_the_date_filter_uses_phnom_penh_days(): void
+    {
+        $admin = $this->makeStaff('super_admin');
+        $early = AuditLog::create(['user_id' => $admin->id, 'action' => 'staff.created', 'description' => 'Early']);
+        $late = AuditLog::create(['user_id' => $admin->id, 'action' => 'staff.created', 'description' => 'Late']);
+
+        // 06:00 on the 12th and 01:00 on the 13th in Phnom Penh (entries are changed directly in the database)
+        DB::table('audit_logs')->where('id', $early->id)->update(['created_at' => '2026-12-11 23:00:00']);
+        DB::table('audit_logs')->where('id', $late->id)->update(['created_at' => '2026-12-12 18:00:00']);
+
+        Sanctum::actingAs($admin);
+
+        $ids = fn (string $query) => collect($this->getJson("/api/v1/admin/audit-logs?{$query}")->assertOk()->json('data'))
+            ->pluck('id')->all();
+
+        $this->assertSame([$early->id], $ids('date_from=2026-12-12&date_to=2026-12-12'));
+        $this->assertSame([$late->id], $ids('date_from=2026-12-13&date_to=2026-12-13'));
+        $this->assertSame([], $ids('date_to=2026-12-11'));
+    }
+
     public function test_an_audit_entry_can_never_be_changed_or_deleted(): void
     {
         $log = AuditLog::create(['action' => 'test.entry', 'description' => 'Original']);

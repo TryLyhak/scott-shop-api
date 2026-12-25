@@ -163,6 +163,33 @@ class CartVariantTest extends TestCase
         $this->patchJson("/api/v1/cart/items/{$itemId}", ['quantity' => 5])->assertOk();
     }
 
+    // Review finding B2: a double-click on an option used to give a duplicate-key error (500).
+    // The first click commits its line right after the second click's first normal read of the cart.
+    public function test_a_double_click_on_an_option_makes_one_line_not_an_error(): void
+    {
+        $race = $this->startRaceTest();
+        [$product, $medium] = $this->makeVariantProduct();
+        $customer = $this->makeCustomer();
+        $cart = $customer->cart()->create();
+        Sanctum::actingAs($customer);
+
+        $this->afterOnce('from `carts`', fn () => $race->table('cart_items')->insert([
+            'cart_id' => $cart->id,
+            'product_id' => $product->id,
+            'variant_id' => $medium->id,
+            'quantity' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]), notPart: 'for update');
+
+        $this->postJson('/api/v1/cart/items', ['product_id' => $product->id, 'variant_id' => $medium->id, 'quantity' => 1])
+            ->assertSuccessful();
+
+        $lines = $customer->cart->items()->get();
+        $this->assertCount(1, $lines);
+        $this->assertSame(2, $lines->first()->quantity);
+    }
+
     public function test_a_browser_cart_with_variants_is_merged(): void
     {
         [$product, $medium, $large] = $this->makeVariantProduct();

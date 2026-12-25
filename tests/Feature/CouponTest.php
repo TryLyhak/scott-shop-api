@@ -152,6 +152,109 @@ class CouponTest extends TestCase
         $this->assertCouponRejected($second, 'WELCOME10');
     }
 
+    // Review finding B1: two customers check out at the same moment with a coupon that has one use left.
+    // Customer A's checkout tries to save its use while customer B's checkout is already running
+    // (right after B's first normal read). Before the fix A's use went in and B ALSO got the coupon.
+    // Now B holds the coupon lock from its first query: A has to wait until B is done
+    // (and A would then see B's use and be refused).
+    public function test_two_checkouts_at_the_same_moment_cannot_both_take_the_last_coupon_use(): void
+    {
+        $race = $this->startRaceTest();
+        $coupon = $this->makeCoupon(['usage_limit' => 1]);
+
+        $first = $this->makeCustomer();
+        $this->fillCart($first);
+        $firstOrder = $this->checkout($first); // A's order (A tries to save its coupon use during the race)
+
+        $second = $this->makeCustomer();
+        $this->fillCart($second);
+        $address = $this->makeAddress($second);
+
+        $blocked = null;
+        $this->afterOnce('`idempotency_key`', function () use ($race, $coupon, $first, $firstOrder, &$blocked) {
+            $blocked = $this->raceWriteIsBlocked(fn () => $race->table('coupon_usages')->insert([
+                'coupon_id' => $coupon->id,
+                'user_id' => $first->id,
+                'order_id' => $firstOrder->id,
+                'discount_amount' => 10,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]));
+        });
+
+        app(CheckoutService::class)->placeOrder($second, [
+            'address_id' => $address->id,
+            'payment_method' => 'cod',
+            'idempotency_key' => (string) Str::uuid(),
+            'coupon_code' => 'WELCOME10',
+        ]);
+
+        $this->assertTrue($blocked, "A's coupon use was saved while B was checking the coupon.");
+        $this->assertSame(1, $coupon->usages()->count());
+    }
+
+    // B1, query order: the coupon lock is the FIRST query of the checkout transaction. MySQL
+    // fixes what a transaction sees at its first normal read, so every count after the lock sees
+    // all uses committed before it, and a new use can only be added by whoever holds the lock.
+    public function test_the_checkout_locks_the_coupon_before_anything_else(): void
+    {
+        $this->makeCoupon(['usage_limit' => 5, 'per_customer_limit' => 2]);
+        $customer = $this->makeCustomer();
+        $this->fillCart($customer);
+        $address = $this->makeAddress($customer);
+
+        $queries = $this->queriesInsideTransaction(fn () => app(CheckoutService::class)->placeOrder($customer, [
+            'address_id' => $address->id,
+            'payment_method' => 'cod',
+            'idempotency_key' => (string) Str::uuid(),
+            'coupon_code' => 'welcome10',
+        ]));
+
+        $this->assertStringContainsString('from `coupons`', $queries[0]);
+        $this->assertStringContainsString('for update', $queries[0]);
+        // The usage counts are normal reads (a locking read would also lock index gaps)
+        $counts = array_values(array_filter($queries, fn ($sql) => str_contains($sql, 'from `coupon_usages`')));
+        $this->assertCount(2, $counts);
+        $this->assertStringNotContainsString('for update', $counts[0].$counts[1]);
+    }
+
+    // The same check for the per-customer limit: while a checkout is running, no other use of the
+    // coupon can be saved, so the per-customer count it reads cannot be out of date either.
+    // (For the same customer the cart lock already made a second checkout wait.)
+    public function test_a_use_cannot_be_saved_during_the_checkout_for_the_per_customer_limit(): void
+    {
+        $race = $this->startRaceTest();
+        $coupon = $this->makeCoupon(['per_customer_limit' => 1]);
+        $customer = $this->makeCustomer();
+
+        $this->fillCart($customer);
+        $earlierOrder = $this->checkout($customer); // it tries to save its coupon use during the race
+        $this->fillCart($customer);
+        $address = $this->makeAddress($customer);
+
+        $blocked = null;
+        $this->afterOnce('`idempotency_key`', function () use ($race, $coupon, $customer, $earlierOrder, &$blocked) {
+            $blocked = $this->raceWriteIsBlocked(fn () => $race->table('coupon_usages')->insert([
+                'coupon_id' => $coupon->id,
+                'user_id' => $customer->id,
+                'order_id' => $earlierOrder->id,
+                'discount_amount' => 10,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]));
+        });
+
+        app(CheckoutService::class)->placeOrder($customer, [
+            'address_id' => $address->id,
+            'payment_method' => 'cod',
+            'idempotency_key' => (string) Str::uuid(),
+            'coupon_code' => 'WELCOME10',
+        ]);
+
+        $this->assertTrue($blocked, 'Another use was saved while the checkout was checking the coupon.');
+        $this->assertSame(1, $coupon->usages()->count());
+    }
+
     public function test_the_per_customer_limit_is_enforced_and_a_cancelled_order_gives_the_use_back(): void
     {
         $this->makeCoupon(['per_customer_limit' => 1]);

@@ -22,12 +22,11 @@ class CartService
     // Products with variants need a $variantId: the variant decides the price and the stock.
     public function addItem(User $user, Product $product, int $quantity, ?int $variantId = null): array
     {
-        // A transaction keeps cart creation and the item change together
-        return DB::transaction(function () use ($user, $product, $quantity, $variantId) {
-            $cart = $user->cart()->firstOrCreate();
+        // The cart is made BEFORE the transaction, so the lock can be its first query
+        $cartId = $user->cart()->firstOrCreate()->id;
 
-            // Lock the cart row: two requests at the same moment must wait for each other
-            Cart::whereKey($cart->id)->lockForUpdate()->first();
+        return DB::transaction(function () use ($cartId, $product, $quantity, $variantId) {
+            $cart = $this->lockCart($cartId);
 
             $variant = $this->resolveVariant($product, $variantId);
 
@@ -101,8 +100,11 @@ class CartService
         $products = Product::with('category.parent')->whereIn('id', array_unique(array_column($wanted, 'product_id')))->get()->keyBy('id');
         $variants = ProductVariant::whereIn('id', array_filter(array_column($wanted, 'variant_id')))->get()->keyBy('id');
 
-        return DB::transaction(function () use ($user, $wanted, $products, $variants) {
-            $cart = $user->cart()->firstOrCreate();
+        // The cart is made BEFORE the transaction, so the lock can be its first query
+        $cartId = $user->cart()->firstOrCreate()->id;
+
+        return DB::transaction(function () use ($cartId, $wanted, $products, $variants) {
+            $cart = $this->lockCart($cartId);
 
             // The existing lines, found by product + variant
             $existing = $cart->items()->get()->keyBy(
@@ -201,6 +203,17 @@ class CartService
 
             return ['merged' => $merged, 'adjusted' => $adjusted, 'skipped' => $skipped];
         });
+    }
+
+    /**
+     * Locks the cart row. It MUST be the first query inside the transaction: a double-click
+     * then waits here until the first click is saved, and every read after the lock sees
+     * the cart lines as they are now (MySQL keeps showing the data of a transaction's first
+     * normal read, so a read before the lock could miss the line the first click just added).
+     */
+    private function lockCart(int $cartId): Cart
+    {
+        return Cart::whereKey($cartId)->lockForUpdate()->firstOrFail();
     }
 
     // Turns a cart into the data the API returns, with prices and totals worked out here

@@ -27,8 +27,9 @@ class CouponService
 
     // Checks a code against the cart and works out the discount (in cents).
     // Throws a 422 error with a clear message for every problem.
-    // $lock = true (used at checkout) locks the coupon row, so two checkouts at the same
-    // moment cannot both take the last allowed use.
+    // $lock = true is used at checkout. CheckoutService already locked the coupon row as the
+    // first query of its transaction (that is what stops two checkouts taking the last use);
+    // locking it again here is harmless and keeps this method safe on its own.
     public function evaluate(User $user, string $code, int $subtotalCents, bool $lock = false): array
     {
         // The checkout ($lock) already called guardAgainstGuessing() BEFORE its transaction
@@ -65,6 +66,10 @@ class CouponService
         // Only uses that still stand count (a cancelled order releases its use)
         $usages = $coupon->usages()->whereNull('released_at');
 
+        // At checkout these counts are correct because CheckoutService locks this coupon as the
+        // FIRST query of its transaction: what the transaction sees is fixed after the lock, and a
+        // new use can only be added by the checkout that holds the lock. (No locking read here:
+        // that would also lock index gaps and could deadlock checkouts with different coupons.)
         if ($coupon->usage_limit !== null && (clone $usages)->count() >= $coupon->usage_limit) {
             $this->fail(__('shop.coupon.used_up'));
         }

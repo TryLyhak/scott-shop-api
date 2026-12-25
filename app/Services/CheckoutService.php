@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Cart;
+use App\Models\Coupon;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Product;
@@ -41,6 +42,13 @@ class CheckoutService
 
         // Everything below succeeds together or is rolled back together
         return DB::transaction(function () use ($user, $data) {
+            // 0. COUPON: lock the coupon row as the FIRST query. MySQL fixes what this transaction
+            //    sees at its first normal read, so with the lock first every coupon use committed
+            //    before it is counted, and another checkout with this coupon waits until we are done.
+            if (! empty($data['coupon_code'])) {
+                Coupon::where('code', CouponService::normalize($data['coupon_code']))->lockForUpdate()->first();
+            }
+
             // 1. Lock this customer's cart: a second checkout at the same moment must wait
             $cart = Cart::where('user_id', $user->id)->lockForUpdate()->first();
 

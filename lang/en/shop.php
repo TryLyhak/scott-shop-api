@@ -126,6 +126,10 @@ return [
         'range_too_long' => 'A report can cover at most :days days. Please choose a shorter range.',
     ],
 
+    'flash_sale' => [
+        'discount_too_big' => 'A fixed discount must be less than :price, the cheapest price a customer can buy this product for. Otherwise it would be free.',
+    ],
+
     'stock' => [
         'read_only' => 'The stock cannot be changed here. Use "Adjust stock", so the change and its reason are kept in the stock history.',
         'below_zero' => 'The stock cannot go below 0 (there are :quantity now).',

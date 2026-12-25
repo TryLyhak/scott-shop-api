@@ -9,11 +9,18 @@ use App\Models\Payment;
 use App\Models\Product;
 use App\Models\Role;
 use App\Models\User;
+use Closure;
 use Database\Seeders\DeliveryZoneSeeder;
 use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Database\Connection;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionBeginning;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Routing\Middleware\ThrottleRequests;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -180,5 +187,114 @@ abstract class TestCase extends BaseTestCase
         }
 
         return $this->call('POST', '/api/v1/payments/sandbox/confirm', [], [], [], $server, $sentText);
+    }
+
+    // ---- RACE TESTS -------------------------------------------------------------------------
+    // Two requests at the same moment cannot run side by side in one PHP test. Instead a race test
+    // replays the dangerous moment exactly: request B runs normally, and right after one of its
+    // queries a SECOND database connection commits what request A would have done (afterOnce()).
+
+    /**
+     * Commits the test's own transaction so a second connection can see the rows, and returns that
+     * second connection ("race", the same test database). All tables are wiped after the test, so
+     * the next test starts from empty tables exactly like with RefreshDatabase.
+     */
+    protected function startRaceTest(): Connection
+    {
+        while (DB::transactionLevel() > 0) {
+            DB::commit();
+        }
+
+        $default = config('database.default');
+        config(['database.connections.race' => config("database.connections.{$default}")]);
+        $race = DB::connection('race');
+
+        if (! str_ends_with((string) $race->getDatabaseName(), '_test')) {
+            throw new RuntimeException('A race test may only use a test database.');
+        }
+
+        // A write that has to wait for a lock of the test's request gives up after 1 second
+        // (so a test can check that it was blocked, instead of hanging)
+        $race->statement('SET SESSION innodb_lock_wait_timeout = 1');
+
+        $this->beforeApplicationDestroyed(function () {
+            DB::purge('race');
+            $this->wipeAllTables();
+        });
+
+        return $race;
+    }
+
+    /**
+     * Runs $write on the race connection and returns true when it had to wait for a lock
+     * of the request under test (MySQL error 1205, "Lock wait timeout exceeded").
+     */
+    protected function raceWriteIsBlocked(Closure $write): bool
+    {
+        try {
+            $write();
+
+            return false;
+        } catch (QueryException $e) {
+            if ((int) ($e->errorInfo[1] ?? 0) !== 1205) {
+                throw $e;
+            }
+
+            return true;
+        }
+    }
+
+    // Runs $then once, right after the first query whose SQL contains $sqlPart (and not $notPart)
+    protected function afterOnce(string $sqlPart, Closure $then, ?string $notPart = null): void
+    {
+        $done = false;
+        DB::listen(function (QueryExecuted $query) use (&$done, $sqlPart, $notPart, $then) {
+            if ($done || $query->connectionName === 'race' || ! str_contains($query->sql, $sqlPart)) {
+                return;
+            }
+            if ($notPart !== null && str_contains($query->sql, $notPart)) {
+                return;
+            }
+            $done = true;
+            $then();
+        });
+    }
+
+    /**
+     * Runs $run and returns the SQL of the queries that ran inside the LAST transaction it opened,
+     * in order. (The test's own RefreshDatabase transaction is level 1, so each transaction of the
+     * code starts at level 2. A transaction nested inside it, level 3+, stays in the same list.)
+     *
+     * @return array<int, string>
+     */
+    protected function queriesInsideTransaction(Closure $run): array
+    {
+        $transactions = [];
+        Event::listen(TransactionBeginning::class, function () use (&$transactions) {
+            if (DB::transactionLevel() === 2) {
+                $transactions[] = [];
+            }
+        });
+        DB::listen(function (QueryExecuted $query) use (&$transactions) {
+            if ($transactions !== [] && DB::transactionLevel() >= 2 && $query->connectionName !== 'race') {
+                $transactions[array_key_last($transactions)][] = $query->sql;
+            }
+        });
+
+        $run();
+
+        return $transactions === [] ? [] : $transactions[array_key_last($transactions)];
+    }
+
+    // Empties every table except "migrations" (only ever on the _test database, see refreshApplication)
+    private function wipeAllTables(): void
+    {
+        $tables = collect(DB::select('SHOW TABLES'))->map(fn ($row) => array_values((array) $row)[0]);
+
+        DB::statement('SET FOREIGN_KEY_CHECKS=0');
+        foreach ($tables->reject(fn ($table) => $table === 'migrations') as $table) {
+            DB::table($table)->truncate();
+        }
+        DB::statement('SET FOREIGN_KEY_CHECKS=1');
     }
 }

@@ -21,10 +21,12 @@ class StockService
         'order_placed',
         'order_cancelled',
         'order_expired',
+        'order_returned',   // an unpaid order came back (failed delivery)
         'refund_restock',
         'manual_adjust',
         'product_created',
         'variant_created',
+        'variant_deleted',  // an option with stock was deleted (and the product's old stock when it was the last option)
     ];
 
     public function __construct(private AuditLogger $audit) {}

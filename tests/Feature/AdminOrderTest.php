@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\Coupon;
+use App\Models\CouponUsage;
 use App\Models\Order;
 use App\Models\Permission;
 use App\Models\Role;
+use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\LoyaltyService;
 use Illuminate\Support\Str;
@@ -216,19 +218,84 @@ class AdminOrderTest extends TestCase
         $this->assertSame('returned', $returned->fresh()->status);
     }
 
-    public function test_a_returned_order_does_not_restock_yet(): void
+    // Review finding B3: an unpaid Cash on Delivery order that comes back (failed delivery)
+    // puts its items back in stock, frees its coupon use and cancels the payment that will never come.
+    // Review finding Q1: the date filter uses Phnom Penh days (UTC+7), not UTC days
+    public function test_the_date_filter_uses_phnom_penh_days(): void
     {
-        // This documents today's behavior: stock is only restored when an order is cancelled.
-        // Returns will restock through inventory records in a later phase. Change this test then.
+        $product = $this->makeProduct();
+        $early = $this->placeOrder($this->makeCustomer(), $product);   // 06:00 on the 12th in Phnom Penh
+        $late = $this->placeOrder($this->makeCustomer(), $product);    // 01:00 on the 13th in Phnom Penh
+        $early->forceFill(['created_at' => '2026-12-11 23:00:00'])->save();
+        $late->forceFill(['created_at' => '2026-12-12 18:00:00'])->save();
+
+        Sanctum::actingAs($this->makeStaff('store_manager'));
+
+        $ids = fn (string $query) => collect($this->getJson("/api/v1/admin/orders?{$query}")->assertOk()->json('data'))
+            ->pluck('id')->all();
+
+        $this->assertSame([$early->id], $ids('date_from=2026-12-12&date_to=2026-12-12'));
+        $this->assertSame([$late->id], $ids('date_from=2026-12-13&date_to=2026-12-13'));
+        $this->assertSame([], $ids('date_to=2026-12-11'));
+    }
+
+    public function test_an_unpaid_cash_on_delivery_order_that_is_returned_restocks_and_frees_the_coupon(): void
+    {
+        Coupon::create(['code' => 'SAVE5', 'type' => 'fixed', 'value' => 5, 'is_active' => true]);
+        $product = $this->makeProduct(['stock_quantity' => 100]);
+        $order = $this->placeOrder($this->makeCustomer(), $product, 2, ['coupon_code' => 'SAVE5']);
+        $order->update(['status' => 'shipped']);
+        $staff = $this->makeStaff('store_manager');
+
+        Sanctum::actingAs($staff);
+
+        $this->patchStatus($order, 'returned', 'Nobody at home')
+            ->assertOk()
+            ->assertJsonPath('data.status', 'returned')
+            ->assertJsonPath('data.payment_status', 'cancelled');
+
+        $this->assertEquals(100, $product->fresh()->stock_quantity);
+        $this->assertDatabaseHas('stock_movements', [
+            'order_id' => $order->id,
+            'product_id' => $product->id,
+            'change' => 2,
+            'reason' => 'order_returned',
+            'user_id' => $staff->id,
+        ]);
+        $this->assertNotNull(CouponUsage::where('order_id', $order->id)->firstOrFail()->released_at);
+        $this->assertSame('cancelled', $order->payments()->firstOrFail()->status);
+    }
+
+    public function test_a_returned_order_is_restocked_only_once(): void
+    {
         $product = $this->makeProduct(['stock_quantity' => 100]);
         $order = $this->placeOrder($this->makeCustomer(), $product, 2);
         $order->update(['status' => 'delivered']);
 
         Sanctum::actingAs($this->makeStaff('store_manager'));
 
-        $this->patchStatus($order, 'returned')->assertOk()->assertJsonPath('data.status', 'returned');
+        $this->patchStatus($order, 'returned')->assertOk();
+        // "returned" is final: a second click is refused and changes nothing
+        $this->patchStatus($order, 'returned')->assertUnprocessable();
+
+        $this->assertEquals(100, $product->fresh()->stock_quantity);
+        $this->assertSame(1, StockMovement::where('order_id', $order->id)->where('reason', 'order_returned')->count());
+    }
+
+    public function test_a_paid_order_that_is_returned_keeps_the_refund_flow(): void
+    {
+        // A paid order is only restocked by a refund (with the staff member's choice), as before
+        $product = $this->makeProduct(['stock_quantity' => 100]);
+        $order = $this->placeOrder($this->makeCustomer(), $product, 2);
+        $order->update(['status' => 'delivered', 'payment_status' => 'paid']);
+        $order->payments()->update(['status' => 'paid', 'paid_at' => now()]);
+
+        Sanctum::actingAs($this->makeStaff('store_manager'));
+
+        $this->patchStatus($order, 'returned')->assertOk()->assertJsonPath('data.payment_status', 'paid');
 
         $this->assertEquals(98, $product->fresh()->stock_quantity);
+        $this->assertSame('paid', $order->payments()->firstOrFail()->status);
     }
 
     public function test_staff_cancelling_restores_the_stock_and_records_who_did_it(): void

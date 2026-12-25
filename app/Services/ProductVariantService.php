@@ -114,7 +114,10 @@ class ProductVariantService
     public function delete(?User $actor, Product $product, ProductVariant $variant): bool
     {
         return DB::transaction(function () use ($actor, $product, $variant) {
+            // Lock the product, then the option (the same order as checkout: no deadlocks)
             $product = Product::query()->lockForUpdate()->findOrFail($product->id);
+            $variant = $product->variants()->lockForUpdate()->findOrFail($variant->id);
+            $stock = app(StockService::class);
 
             // Remember these first, because the variant will be gone afterwards
             $options = $variant->values()->with('attribute')->get()
@@ -123,12 +126,23 @@ class ProductVariantService
             $variantId = $variant->id;
             $sku = $variant->sku;
 
+            // The option's stock leaves with it: one stock history row (it keeps the option's name)
+            if ($variant->stock_quantity > 0) {
+                $stock->change($product, $variant, -$variant->stock_quantity, 'variant_deleted', null, $actor);
+            }
+
             $variant->delete();
 
             $wasLast = ! $product->variants()->exists();
 
             if ($wasLast) {
                 $product->update(['has_variants' => false]);
+
+                // The product's own stock is from before it had options. It must not come back
+                // to life, so it goes to 0 (staff set the real stock with "Adjust stock").
+                if ($product->stock_quantity > 0) {
+                    $stock->change($product, null, -$product->stock_quantity, 'variant_deleted', null, $actor);
+                }
             }
 
             $this->audit->record(

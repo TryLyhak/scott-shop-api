@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\StockMovement;
 use App\Models\User;
 use App\Notifications\OrderStatusChanged;
 use App\Notifications\PaymentConfirmed;
@@ -108,6 +109,12 @@ class OrderService
             ]);
             $this->auditStatusChange($staff, $order, $from, $newStatus, $note);
 
+            // A Cash on Delivery order that comes back unpaid (failed delivery): the goods are back
+            // and no money will come. A paid order is handled by a refund instead (RefundService).
+            if ($newStatus === 'returned' && $order->payment_status === 'pending') {
+                $this->closeUnpaidReturnLocked($order, $staff);
+            }
+
             // NOTIFY the customer: "Your order is now shipped" (also covers the shipping updates)
             $order->user->notify(new OrderStatusChanged($order, $newStatus));
 
@@ -123,6 +130,31 @@ class OrderService
 
             return $this->withDetails($order);
         });
+    }
+
+    /**
+     * An unpaid order came back: put its items back in stock, give its coupon use back and cancel
+     * the payment that will never come. The order is locked by the caller. "returned" is a final
+     * status, so this runs once per order; the stock check below is an extra safety net, so the
+     * items can never come back twice. Loyalty points are handled by the caller, as before.
+     */
+    private function closeUnpaidReturnLocked(Order $order, User $staff): void
+    {
+        $alreadyRestocked = StockMovement::where('order_id', $order->id)
+            ->where('reason', 'order_returned')
+            ->exists();
+
+        if (! $alreadyRestocked) {
+            $this->restockLocked($order, 'order_returned', $staff);
+        }
+
+        app(CouponService::class)->release($order);
+
+        $order->payments()
+            ->whereIn('status', ['pending', 'processing'])
+            ->update(['status' => 'cancelled']);
+
+        $order->update(['payment_status' => 'cancelled']);
     }
 
     // One audit entry for a staff status change (inside the same transaction as the change)
@@ -278,7 +310,7 @@ class OrderService
 
     // Puts every item of an order back in stock. The order must already be locked by the caller,
     // and the caller makes sure this runs only once per order (so stock never comes back twice).
-    // $stockReason: order_cancelled, order_expired or refund_restock.
+    // $stockReason: order_cancelled, order_expired, order_returned or refund_restock.
     public function restockLocked(Order $order, string $stockReason, ?User $staff): void
     {
         // Lock the product rows, then the variant rows, each in id order (avoids deadlocks).

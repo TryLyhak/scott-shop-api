@@ -7,6 +7,7 @@ use App\Http\Requests\Admin\AdminAuditLogIndexRequest;
 use App\Http\Resources\Admin\AuditLogResource;
 use App\Models\AuditLog;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Carbon;
 
 class AuditLogController extends Controller
 {
@@ -42,11 +43,13 @@ class AuditLogController extends Controller
             $query->where('user_id', $filters['user_id']);
         }
 
+        // The days are Phnom Penh days: turned into UTC times, like the database stores them
+        $timezone = config('shop.timezone');
         if (! empty($filters['date_from'])) {
-            $query->whereDate('created_at', '>=', $filters['date_from']);
+            $query->where('created_at', '>=', Carbon::parse($filters['date_from'], $timezone)->startOfDay()->utc());
         }
         if (! empty($filters['date_to'])) {
-            $query->whereDate('created_at', '<=', $filters['date_to']);
+            $query->where('created_at', '<', Carbon::parse($filters['date_to'], $timezone)->addDay()->startOfDay()->utc());
         }
 
         $logs = $query

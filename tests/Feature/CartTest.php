@@ -2,11 +2,93 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
+use Illuminate\Database\Connection;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class CartTest extends TestCase
 {
+    // Review finding B2 (double-click): the FIRST click commits its cart line right after the
+    // SECOND click's first normal read of the cart. Returns the customer, already signed in.
+    private function firstClickLandsDuringSecondClick(Connection $race, int $productId, int $quantity, ?int $variantId = null): User
+    {
+        $customer = $this->makeCustomer();
+        $cart = $customer->cart()->create();
+        Sanctum::actingAs($customer);
+
+        $this->afterOnce('from `carts`', fn () => $race->table('cart_items')->insert([
+            'cart_id' => $cart->id,
+            'product_id' => $productId,
+            'variant_id' => $variantId,
+            'quantity' => $quantity,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]), notPart: 'for update');
+
+        return $customer;
+    }
+
+    // B2, query order: in both "add" and "merge" the cart lock is the first query of the transaction
+    public function test_adding_and_merging_lock_the_cart_before_anything_else(): void
+    {
+        $product = $this->makeProduct(['stock_quantity' => 50]);
+        $customer = $this->makeCustomer();
+        Sanctum::actingAs($customer);
+
+        $adding = $this->queriesInsideTransaction(
+            fn () => $this->postJson('/api/v1/cart/items', ['product_id' => $product->id])->assertCreated()
+        );
+        $this->assertStringContainsString('from `carts`', $adding[0]);
+        $this->assertStringContainsString('for update', $adding[0]);
+
+        $merging = $this->queriesInsideTransaction(
+            fn () => $this->postJson('/api/v1/cart/merge', ['items' => [['product_id' => $product->id, 'quantity' => 1]]])->assertOk()
+        );
+        $this->assertStringContainsString('from `carts`', $merging[0]);
+        $this->assertStringContainsString('for update', $merging[0]);
+    }
+
+    public function test_a_double_click_on_add_to_cart_makes_one_line_not_two(): void
+    {
+        $race = $this->startRaceTest();
+        $product = $this->makeProduct(['stock_quantity' => 50]);
+        $customer = $this->firstClickLandsDuringSecondClick($race, $product->id, 1);
+
+        $this->postJson('/api/v1/cart/items', ['product_id' => $product->id, 'quantity' => 1])->assertSuccessful();
+
+        $lines = $customer->cart->items()->get();
+        $this->assertCount(1, $lines);
+        $this->assertSame(2, $lines->first()->quantity);
+    }
+
+    public function test_a_double_click_cannot_get_past_twenty_of_one_product(): void
+    {
+        $race = $this->startRaceTest();
+        $product = $this->makeProduct(['stock_quantity' => 50]);
+        $customer = $this->firstClickLandsDuringSecondClick($race, $product->id, 20);
+
+        $this->postJson('/api/v1/cart/items', ['product_id' => $product->id, 'quantity' => 1])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('quantity');
+
+        $this->assertSame(20, (int) $customer->cart->items()->sum('quantity'));
+        $this->assertSame(1, $customer->cart->items()->count());
+    }
+
+    public function test_merging_a_browser_cart_at_the_same_moment_as_add_to_cart_makes_one_line(): void
+    {
+        $race = $this->startRaceTest();
+        $product = $this->makeProduct(['stock_quantity' => 50]);
+        $customer = $this->firstClickLandsDuringSecondClick($race, $product->id, 1);
+
+        $this->postJson('/api/v1/cart/merge', ['items' => [['product_id' => $product->id, 'quantity' => 2]]])->assertOk();
+
+        $lines = $customer->cart->items()->get();
+        $this->assertCount(1, $lines);
+        $this->assertSame(3, $lines->first()->quantity);
+    }
+
     public function test_a_customer_can_add_a_product_to_the_cart(): void
     {
         $product = $this->makeProduct(['price' => 12]);
