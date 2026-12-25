@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Admin;
 
 use App\Models\User;
+use App\Services\AuditLogger;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -16,13 +17,18 @@ class AuditLogResource extends JsonResource
             'description' => self::withStaffNames($this->description),
             'subject_type' => $this->subject_type,
             'subject_id' => $this->subject_id,
-            'metadata' => $this->metadata,
+            // The system mark is not a detail to show (it becomes by_system below)
+            'metadata' => collect($this->metadata ?? [])->except(AuditLogger::SYSTEM_MARK)->all() ?: null,
             'ip_address' => $this->ip_address,
             'created_at' => $this->created_at,
             // The person who did it (empty if that account no longer exists)
             'actor' => $this->whenLoaded('user', fn () => $this->user
                 ? ['id' => $this->user->id, 'name' => $this->user->name, 'email' => $this->user->email]
                 : null),
+            // Written by a command or by the shop itself, not by a person ("System" on the page).
+            // A deleted account also has no user, but its lines are not marked.
+            'by_system' => $this->user_id === null
+                && (($this->metadata[AuditLogger::SYSTEM_MARK] ?? false) === true || str_starts_with($this->action, 'system.')),
         ];
     }
 

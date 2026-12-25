@@ -81,6 +81,40 @@ class BannerTest extends TestCase
         $this->assertSame('/product-page?category=phones', $log->metadata['link_url']);
     }
 
+    public function test_a_banner_can_be_created_and_edited_without_a_title(): void
+    {
+        $this->signInManager();
+
+        // Created with only a picture: no title
+        $banner = $this->post('/api/v1/admin/banners', [
+            'image' => $this->picture(),
+        ], ['Accept' => 'application/json'])->assertCreated()->json('data');
+
+        $this->assertNull($banner['title']);
+        $this->assertSame("Created the banner #{$banner['id']}.", $this->lastAudit('banner.created')->description);
+
+        // A title added, then removed again with spaces only: saved as "no title" (null), never "   "
+        $this->patchJson("/api/v1/admin/banners/{$banner['id']}", ['title' => 'Rainy season sale'])->assertOk();
+        $this->patchJson("/api/v1/admin/banners/{$banner['id']}", ['title' => '   '])
+            ->assertOk()
+            ->assertJsonPath('data.title', null);
+        $this->assertNull(PromotionalBanner::findOrFail($banner['id'])->title);
+        $this->assertSame("Updated the banner #{$banner['id']}.", $this->lastAudit('banner.updated')->description);
+
+        // The home page sends it with an empty title
+        $this->getJson('/api/v1/home')->assertOk()->assertJsonPath('data.banners.0.title', null);
+    }
+
+    public function test_an_optional_title_still_has_at_most_120_characters(): void
+    {
+        $this->signInManager();
+
+        $this->post('/api/v1/admin/banners', [
+            'title' => str_repeat('a', 121),
+            'image' => $this->picture(),
+        ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('title');
+    }
+
     public function test_only_staff_with_promotions_manage_can_use_the_banner_admin(): void
     {
         $this->getJson('/api/v1/admin/banners')->assertUnauthorized();

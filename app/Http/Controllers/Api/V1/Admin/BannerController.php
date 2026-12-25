@@ -40,7 +40,7 @@ class BannerController extends Controller
     {
         $banner = $this->banners->create($request->safe()->except('image'), $request->file('image'), $request->user()->id);
 
-        $this->audit->record($request->user(), 'banner.created', "Created the banner {$banner->title}.", $banner, [
+        $this->audit->record($request->user(), 'banner.created', "Created the banner {$banner->displayName()}.", $banner, [
             'is_active' => $banner->is_active,
             'link_url' => $banner->link_url,
             'image_path' => $banner->image_path,
@@ -56,7 +56,7 @@ class BannerController extends Controller
 
         $changed = array_values(array_diff(array_keys($banner->getChanges()), ['updated_at']));
         if ($changed !== []) {
-            $this->audit->record($request->user(), 'banner.updated', "Updated the banner {$banner->title}.", $banner, [
+            $this->audit->record($request->user(), 'banner.updated', "Updated the banner {$banner->displayName()}.", $banner, [
                 'changed' => $changed,
             ]);
         }
@@ -69,7 +69,7 @@ class BannerController extends Controller
     {
         $oldPath = $this->banners->replaceImage($banner, $request->file('image'));
 
-        $this->audit->record($request->user(), 'banner.image_changed', "Changed the picture of the banner {$banner->title}.", $banner, [
+        $this->audit->record($request->user(), 'banner.image_changed', "Changed the picture of the banner {$banner->displayName()}.", $banner, [
             'old_path' => $oldPath,
             'new_path' => $banner->image_path,
         ]);
@@ -92,7 +92,7 @@ class BannerController extends Controller
     // DELETE /admin/banners/{banner}: the banner and its picture
     public function destroy(Request $request, PromotionalBanner $banner): JsonResponse
     {
-        $this->audit->record($request->user(), 'banner.deleted', "Deleted the banner {$banner->title}.", $banner, [
+        $this->audit->record($request->user(), 'banner.deleted', "Deleted the banner {$banner->displayName()}.", $banner, [
             'image_path' => $banner->image_path,
         ]);
 

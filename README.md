@@ -133,6 +133,16 @@ Test Customer, Order Staff, Product Manager, Support Agent. The super admin come
 
 Cash on Delivery works in every mode. A method whose provider has no keys is simply not offered.
 
+## Home banners
+
+Staff manage the home page carousel in Admin > Banners (permission `promotions.manage`). Only the picture
+is required: the title, text and button are optional (a banner can be just a picture).
+
+- Pictures work best at about **1600 x 600** pixels (at least 1200 wide; JPG, PNG or WebP, at most 4 MB).
+- On computers the picture fills the whole banner and the title and notes sit on small cards on the **left**,
+  so put the main graphic on the **right** and paint **no words on the left** of the picture (they would be hidden).
+- Phones show the picture on top and the text below it; the left and right edges of the picture are cut.
+
 ## Known issues
 
 - Without Reverb running, the web app falls back to refreshing chat and notifications every few seconds.

@@ -27,6 +27,12 @@ class PromotionalBanner extends Model
         ];
     }
 
+    /** How the audit log names this banner: its title, or "#5" when it has no title */
+    public function displayName(): string
+    {
+        return $this->title ?? "#{$this->id}";
+    }
+
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');

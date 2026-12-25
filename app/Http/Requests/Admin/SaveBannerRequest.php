@@ -33,10 +33,9 @@ class SaveBannerRequest extends FormRequest
     /** @return array<string, mixed> */
     public function rules(): array
     {
-        $required = $this->creating() ? 'required' : 'sometimes';
-
         return [
-            'title' => [$required, 'string', 'max:120'],
+            // Optional: a banner can be only a picture
+            'title' => ['nullable', 'string', 'max:120'],
             'title_km' => ['nullable', 'string', 'max:120'],
             'subtitle' => ['nullable', 'string', 'max:255'],
             'subtitle_km' => ['nullable', 'string', 'max:255'],

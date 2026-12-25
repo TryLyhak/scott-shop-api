@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\AuditLog;
 use App\Models\DeliveryZone;
+use App\Services\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -120,6 +121,33 @@ class AuditTest extends TestCase
         $this->assertTrue((bool) $customer->fresh()->is_active);
     }
 
+    public function test_a_line_written_by_a_command_is_shown_as_the_system_not_as_a_deleted_account(): void
+    {
+        $admin = $this->makeStaff('super_admin');
+        $gone = $this->makeStaff('product_manager');
+        $audit = app(AuditLogger::class);
+
+        // A command marks its own lines (no staff member is signed in while it runs)
+        AuditLogger::asSystem(fn () => $audit->record(null, 'catalog.reset', 'Reset the catalog.', null, ['added' => 27]));
+        $audit->record(null, 'system.timestamps_fixed', 'Fixed the times.'); // older system lines
+        $audit->record($gone, 'product.created', 'Created the product X (draft).');
+        $gone->delete(); // the account of this line no longer exists (its user_id becomes empty)
+
+        Sanctum::actingAs($admin);
+        $rows = collect($this->getJson('/api/v1/admin/audit-logs')->assertOk()->json('data'))->keyBy('action');
+
+        $this->assertNull($rows['catalog.reset']['actor']);
+        $this->assertTrue($rows['catalog.reset']['by_system']);
+        $this->assertSame(['added' => 27], $rows['catalog.reset']['metadata'], 'the mark is not shown in the details');
+        $this->assertTrue($rows['system.timestamps_fixed']['by_system']);
+        $this->assertNull($rows['product.created']['actor']);
+        $this->assertFalse($rows['product.created']['by_system'], 'a deleted account stays "Deleted account"');
+
+        // Outside asSystem() nothing is marked
+        $audit->record(null, 'catalog.other', 'Not a command.');
+        $this->assertNull(AuditLog::where('action', 'catalog.other')->sole()->metadata);
+    }
+
     public function test_the_trail_can_be_filtered_and_shows_who_did_it(): void
     {
         $admin = $this->makeStaff('super_admin');
@@ -134,19 +162,19 @@ class AuditTest extends TestCase
 
         Sanctum::actingAs($admin);
 
-        $ids = fn(string $query) => collect($this->getJson("/api/v1/admin/audit-logs?{$query}")->assertOk()->json('data'))
+        $ids = fn (string $query) => collect($this->getJson("/api/v1/admin/audit-logs?{$query}")->assertOk()->json('data'))
             ->pluck('id')->all();
 
         // Newest first
         $this->assertSame([$second->id, $first->id, $old->id], $ids(''));
 
         $this->assertSame([$second->id], $ids('action=staff.created'));
-        $this->assertSame([$second->id], $ids('user_id=' . $other->id));
+        $this->assertSame([$second->id], $ids('user_id='.$other->id));
         $this->assertSame([$first->id], $ids('search=alice'));
 
         $fiveDaysAgo = now()->subDays(5)->toDateString();
-        $this->assertSame([$second->id, $first->id], $ids('date_from=' . $fiveDaysAgo));
-        $this->assertSame([$old->id], $ids('date_to=' . $fiveDaysAgo));
+        $this->assertSame([$second->id, $first->id], $ids('date_from='.$fiveDaysAgo));
+        $this->assertSame([$old->id], $ids('date_to='.$fiveDaysAgo));
 
         // Who did it
         $this->getJson('/api/v1/admin/audit-logs')

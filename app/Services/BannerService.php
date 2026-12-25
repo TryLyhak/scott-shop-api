@@ -118,7 +118,7 @@ class BannerService
                 $data[$field] = self::toUtc($data[$field]);
             }
         }
-        foreach (['title_km', 'subtitle', 'subtitle_km', 'button_text', 'button_text_km', 'link_url'] as $field) {
+        foreach (['title', 'title_km', 'subtitle', 'subtitle_km', 'button_text', 'button_text_km', 'link_url'] as $field) {
             if (array_key_exists($field, $data) && trim((string) $data[$field]) === '') {
                 $data[$field] = null;
             }
