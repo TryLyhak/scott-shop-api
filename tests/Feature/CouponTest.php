@@ -12,6 +12,7 @@ use App\Services\OrderService;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Sanctum;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class CouponTest extends TestCase
@@ -385,5 +386,175 @@ class CouponTest extends TestCase
         $this->deleteJson("/api/v1/admin/coupons/{$unused->id}")->assertOk();
 
         $this->assertDatabaseMissing('coupons', ['id' => $unused->id]);
+    }
+
+    // ---- Admin: coupon dates are saved in UTC ----
+
+    // PATCH always needs the type and the value
+    private function editCoupon(Coupon $coupon, array $dates, array $headers = [])
+    {
+        return $this->patchJson("/api/v1/admin/coupons/{$coupon->id}", ['type' => 'percent', 'value' => 10] + $dates, $headers);
+    }
+
+    private function savedDate(Coupon $coupon, string $field): ?string
+    {
+        return $coupon->fresh()->{$field}?->format('Y-m-d H:i:s');
+    }
+
+    public function test_a_new_coupon_with_phnom_penh_times_is_saved_in_utc(): void
+    {
+        Sanctum::actingAs($this->makeStaff('store_manager'));
+
+        // 09:00 and 23:00 in Phnom Penh = 02:00 and 16:00 UTC
+        $this->postJson('/api/v1/admin/coupons', [
+            'code' => 'OFFSET', 'type' => 'fixed', 'value' => 5,
+            'starts_at' => '2027-01-01T09:00:00+07:00',
+            'expires_at' => '2027-01-31T23:00:00+07:00',
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.starts_at', '2027-01-01T02:00:00+00:00')
+            ->assertJsonPath('data.expires_at', '2027-01-31T16:00:00+00:00');
+
+        $coupon = Coupon::where('code', 'OFFSET')->firstOrFail();
+        $this->assertSame('2027-01-01 02:00:00', $this->savedDate($coupon, 'starts_at'));
+        $this->assertSame('2027-01-31 16:00:00', $this->savedDate($coupon, 'expires_at'));
+    }
+
+    public function test_editing_with_phnom_penh_times_saves_utc_and_logs_the_real_change(): void
+    {
+        $coupon = $this->makeCoupon(['expires_at' => '2027-01-31 16:00:00']);
+        Sanctum::actingAs($this->makeStaff('store_manager'));
+
+        // The same moment, written in Phnom Penh time: nothing changed, so nothing is logged
+        $this->editCoupon($coupon, ['expires_at' => '2027-01-31T23:00:00+07:00'])->assertOk();
+        $this->assertSame('2027-01-31 16:00:00', $this->savedDate($coupon, 'expires_at'));
+        $this->assertFalse(AuditLog::where('action', 'coupon.updated')->exists());
+
+        $this->editCoupon($coupon, ['expires_at' => '2027-02-01T23:00:00+07:00'])->assertOk();
+        $this->assertSame('2027-02-01 16:00:00', $this->savedDate($coupon, 'expires_at'));
+        $log = AuditLog::where('action', 'coupon.updated')->sole();
+        $this->assertEquals(
+            ['expires_at' => ['from' => '2027-01-31T16:00:00+00:00', 'to' => '2027-02-01T16:00:00+00:00']],
+            $log->metadata['changes'],
+        );
+    }
+
+    public function test_a_coupon_saved_with_an_offset_ends_at_the_right_minute(): void
+    {
+        Sanctum::actingAs($this->makeStaff('store_manager'));
+        $this->postJson('/api/v1/admin/coupons', [
+            'code' => 'OFFSET', 'type' => 'fixed', 'value' => 5, 'expires_at' => '2027-01-31T23:00:00+07:00',
+        ])->assertCreated();
+
+        $customer = $this->makeCustomer();
+        $this->fillCart($customer);
+
+        $this->travelTo('2027-01-31 16:01:00');
+        $this->assertCouponRejected($customer, 'OFFSET');
+
+        $this->travelTo('2027-01-31 15:59:00');
+        $this->assertSame('OFFSET', $this->checkout($customer, 'OFFSET')->coupon_code);
+    }
+
+    /** @return array<string, array{0: ?string, 1: ?string}> what is sent, what is saved */
+    public static function datesThatNeedNoChange(): array
+    {
+        return [
+            'UTC, as the web app sends it' => ['2027-01-31T16:00:00.000Z', '2027-01-31 16:00:00'],
+            'no offset counts as UTC' => ['2027-01-31T16:00', '2027-01-31 16:00:00'],
+            'empty = no end' => [null, null],
+        ];
+    }
+
+    #[DataProvider('datesThatNeedNoChange')]
+    public function test_utc_and_empty_coupon_dates_are_saved_as_they_are(?string $sent, ?string $saved): void
+    {
+        $coupon = $this->makeCoupon(['expires_at' => '2027-06-01 00:00:00']);
+        Sanctum::actingAs($this->makeStaff('store_manager'));
+
+        $this->editCoupon($coupon, ['expires_at' => $sent])->assertOk();
+
+        $this->assertSame($saved, $this->savedDate($coupon, 'expires_at'));
+    }
+
+    // ---- Admin: an edit with only one date is compared with the saved other date ----
+
+    /** @return array<string, array{0: array<string, string>}> the saved coupon runs from 10 to 20 January, 00:00 UTC */
+    public static function editsThatEndBeforeTheStart(): array
+    {
+        return [
+            'only the end, before the saved start' => [['expires_at' => '2027-01-09T00:00:00Z']],
+            'only the end, equal to the saved start' => [['expires_at' => '2027-01-10T00:00:00Z']],
+            'only the start, after the saved end' => [['starts_at' => '2027-01-21T00:00:00Z']],
+            // 05:00 in Phnom Penh is 22:00 UTC the day BEFORE the saved start
+            'only the end, too early because of its offset' => [['expires_at' => '2027-01-10T05:00:00+07:00']],
+        ];
+    }
+
+    #[DataProvider('editsThatEndBeforeTheStart')]
+    public function test_an_edit_with_one_date_cannot_make_a_coupon_end_before_it_starts(array $dates): void
+    {
+        $coupon = $this->makeCoupon(['starts_at' => '2027-01-10 00:00:00', 'expires_at' => '2027-01-20 00:00:00']);
+        Sanctum::actingAs($this->makeStaff('store_manager'));
+
+        $this->editCoupon($coupon, $dates)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['expires_at' => 'The end date must be after the start date.']);
+        $this->editCoupon($coupon, $dates, ['Accept-Language' => 'km'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['expires_at' => 'កាលបរិច្ឆេទបញ្ចប់ត្រូវតែនៅក្រោយកាលបរិច្ឆេទចាប់ផ្តើម។']);
+
+        // Nothing was saved or logged
+        $this->assertSame('2027-01-10 00:00:00', $this->savedDate($coupon, 'starts_at'));
+        $this->assertSame('2027-01-20 00:00:00', $this->savedDate($coupon, 'expires_at'));
+        $this->assertFalse(AuditLog::where('action', 'coupon.updated')->exists());
+    }
+
+    public function test_two_dates_in_the_wrong_order_are_refused_in_the_readers_language(): void
+    {
+        $coupon = $this->makeCoupon();
+        Sanctum::actingAs($this->makeStaff('store_manager'));
+        $dates = ['starts_at' => '2027-02-01T00:00:00Z', 'expires_at' => '2027-01-01T00:00:00Z'];
+        $new = ['code' => 'BACKWARDS', 'type' => 'fixed', 'value' => 5] + $dates;
+
+        $messages = [
+            'en' => 'The end date must be after the start date.',
+            'km' => 'កាលបរិច្ឆេទបញ្ចប់ត្រូវតែនៅក្រោយកាលបរិច្ឆេទចាប់ផ្តើម។',
+        ];
+        foreach ($messages as $language => $message) {
+            $this->postJson('/api/v1/admin/coupons', $new, ['Accept-Language' => $language])
+                ->assertUnprocessable()->assertJsonValidationErrors(['expires_at' => $message]);
+            $this->editCoupon($coupon, $dates, ['Accept-Language' => $language])
+                ->assertUnprocessable()->assertJsonValidationErrors(['expires_at' => $message]);
+        }
+
+        $this->assertDatabaseMissing('coupons', ['code' => 'BACKWARDS']);
+        $this->assertNull($this->savedDate($coupon, 'expires_at'));
+    }
+
+    public function test_an_edit_with_one_good_date_or_a_removed_date_is_saved(): void
+    {
+        $coupon = $this->makeCoupon(['starts_at' => '2027-01-10 00:00:00', 'expires_at' => '2027-01-20 00:00:00']);
+        Sanctum::actingAs($this->makeStaff('store_manager'));
+
+        $this->editCoupon($coupon, ['expires_at' => '2027-01-11T00:00:00Z'])->assertOk();
+        $this->assertSame('2027-01-11 00:00:00', $this->savedDate($coupon, 'expires_at'));
+
+        // Without a start, any end is fine (and the other way round)
+        $this->editCoupon($coupon, ['starts_at' => null])->assertOk();
+        $this->editCoupon($coupon, ['expires_at' => '2027-01-05T00:00:00Z'])->assertOk();
+        $this->assertNull($this->savedDate($coupon, 'starts_at'));
+        $this->assertSame('2027-01-05 00:00:00', $this->savedDate($coupon, 'expires_at'));
+    }
+
+    // An old coupon with wrong dates can still be changed (e.g. switched off) when no date is sent
+    public function test_an_edit_without_dates_does_not_check_the_saved_dates(): void
+    {
+        $coupon = $this->makeCoupon(['starts_at' => '2027-01-20 00:00:00', 'expires_at' => '2027-01-10 00:00:00']);
+        Sanctum::actingAs($this->makeStaff('store_manager'));
+
+        $this->editCoupon($coupon, ['is_active' => false])->assertOk();
+
+        $this->assertFalse($coupon->fresh()->is_active);
     }
 }

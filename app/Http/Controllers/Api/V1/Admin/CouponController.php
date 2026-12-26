@@ -9,6 +9,8 @@ use App\Models\Coupon;
 use App\Services\AuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 
 class CouponController extends Controller
 {
@@ -63,9 +65,12 @@ class CouponController extends Controller
     // PATCH /admin/coupons/{coupon}
     public function update(SaveCouponRequest $request, Coupon $coupon): AdminCouponResource
     {
+        $data = $this->cleanData($request->validated());
+        $this->checkDates($coupon, $data);
+
         $before = $this->auditValues($coupon);
         $descriptionBefore = $coupon->description;
-        $coupon->update($this->cleanData($request->validated()));
+        $coupon->update($data);
         $after = $this->auditValues($coupon->refresh());
 
         // Only what really changed, with the old and new values (like delivery zones)
@@ -141,13 +146,38 @@ class CouponController extends Controller
         ];
     }
 
-    // A cap only makes sense for a percent discount
     private function cleanData(array $data): array
     {
+        // A cap only makes sense for a percent discount
         if (($data['type'] ?? null) === 'fixed') {
             $data['max_discount'] = null;
         }
 
+        // A date may come as local time, like "2027-01-31T23:00:00+07:00". The database keeps UTC,
+        // so convert first, like flash sales (Laravel would drop the +07:00 otherwise).
+        foreach (['starts_at', 'expires_at'] as $field) {
+            if (isset($data[$field])) {
+                $data[$field] = Carbon::parse($data[$field])->utc();
+            }
+        }
+
         return $data;
+    }
+
+    // An edit may send only one of the two dates: compare it with the saved other one.
+    // An edit without any date is not checked, so an old coupon can always be switched off.
+    private function checkDates(Coupon $coupon, array $data): void
+    {
+        if (! array_key_exists('starts_at', $data) && ! array_key_exists('expires_at', $data)) {
+            return;
+        }
+
+        // A sent null means "no limit", so it must not fall back to the saved date
+        $startsAt = array_key_exists('starts_at', $data) ? $data['starts_at'] : $coupon->starts_at;
+        $expiresAt = array_key_exists('expires_at', $data) ? $data['expires_at'] : $coupon->expires_at;
+
+        if ($startsAt && $expiresAt && $expiresAt->lte($startsAt)) {
+            throw ValidationException::withMessages(['expires_at' => __('shop.coupon.ends_before_start')]);
+        }
     }
 }

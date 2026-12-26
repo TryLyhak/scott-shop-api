@@ -52,7 +52,7 @@ class SaveCouponRequest extends FormRequest
             'code.regex'   => 'The code may only contain letters, numbers, dashes and underscores.',
             'code.unique'  => 'This code already exists.',
             'value.max'    => 'A percent discount cannot be more than 100.',
-            'expires_at.after' => 'The end date must be after the start date.',
+            'expires_at.after' => __('shop.coupon.ends_before_start'),
         ];
     }
 }

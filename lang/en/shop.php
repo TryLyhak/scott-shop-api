@@ -61,6 +61,7 @@ return [
         'invalid' => 'This coupon code is not valid.',
         'not_started' => 'This coupon is not active yet.',
         'expired' => 'This coupon has expired.',
+        'ends_before_start' => 'The end date must be after the start date.',
         'min_spend' => 'Spend at least $:amount to use this coupon.',
         'used_up' => 'This coupon has been fully used.',
         'already_used' => 'You have already used this coupon.',
