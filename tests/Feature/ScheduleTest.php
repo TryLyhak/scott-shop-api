@@ -46,6 +46,32 @@ class ScheduleTest extends TestCase
         $this->assertFalse($job->isDue($this->app));
     }
 
+    // The real scheduler is never started here: it would open a second program outside the test database.
+    // The test takes the job's lock like a real run does, and never gives it back (a killed run).
+    public function test_a_killed_expiry_run_blocks_the_next_ones_for_at_most_ten_minutes(): void
+    {
+        // The database lock, as in the real app (the array lock of the tests never looks at the end time).
+        // No own connection: it stays in the test database.
+        config(['cache.default' => 'database', 'cache.stores.database.connection' => null, 'cache.stores.database.lock_connection' => null]);
+
+        $product = $this->makeProduct(['stock_quantity' => 100]);
+        $order = $this->placeOrder($this->makeCustomer(), $product, 2, ['payment_method' => 'khqr']);
+        $order->update(['payment_expires_at' => now()->subMinute()]);
+
+        $job = $this->scheduled()['orders:expire-unpaid'];
+        $this->assertFalse($job->shouldSkipDueToOverlapping()); // free: this run now has the lock
+
+        $this->travel(9)->minutes();
+        $this->assertFalse($job->filtersPass($this->app)); // still skipped
+
+        $this->travel(2)->minutes();
+        $this->assertTrue($job->filtersPass($this->app)); // the forgotten lock has ended
+
+        $this->artisan('orders:expire-unpaid')->assertSuccessful();
+        $this->assertSame('cancelled', $order->fresh()->status);
+        $this->assertSame(100, $product->fresh()->stock_quantity);
+    }
+
     public function test_prune_deletes_only_old_read_notifications(): void
     {
         $customer = $this->makeCustomer();

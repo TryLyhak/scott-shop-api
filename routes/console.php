@@ -13,7 +13,9 @@ use Illuminate\Support\Facades\Schedule;
 // ---------------------------------------------------------------------------
 
 // Every minute: cancel online orders that were not paid in time and put their stock back.
-Schedule::command('orders:expire-unpaid')->everyMinute()->withoutOverlapping();
+// The lock ends after 10 minutes: a killed run (power cut) may leave it behind, and Laravel's normal
+// 24 hours would keep stock reserved all day. The job itself stops after 5 minutes (MAX_MINUTES).
+Schedule::command('orders:expire-unpaid')->everyMinute()->withoutOverlapping(10);
 
 // Every night: delete read notifications older than 90 days.
 Schedule::command('notifications:prune --days=90')

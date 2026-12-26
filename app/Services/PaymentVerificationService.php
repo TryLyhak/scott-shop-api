@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Payment;
 use App\Notifications\PaymentFlaggedForStaff;
+use App\Payments\PaymentGateway;
 use App\Payments\PaymentManager;
 use App\Payments\ProviderStatus;
 use Illuminate\Support\Facades\Log;
@@ -43,6 +44,14 @@ class PaymentVerificationService
             return $payment;
         }
 
+        $this->askProvider($payment, $gateway);
+
+        return $payment->fresh();
+    }
+
+    // Asks the provider, saves what it said and confirms or flags the payment. Returns the provider's answer.
+    private function askProvider(Payment $payment, PaymentGateway $gateway): ProviderStatus
+    {
         $result = $gateway->checkStatus($payment);
         $payment->update([
             'checked_at' => now(),
@@ -50,13 +59,13 @@ class PaymentVerificationService
         ]);
 
         if (! $result->isPaid()) {
-            return $payment->fresh();
+            return $result;
         }
 
         if ($payment->status === 'cancelled') {
             $this->flag($payment, $result, 'paid_after_cancel', 'Paid at the provider AFTER the order was cancelled. Check it and refund the customer.');
 
-            return $payment->fresh();
+            return $result;
         }
 
         // The money must arrive in our currency: a different or missing one is not accepted automatically
@@ -64,18 +73,18 @@ class PaymentVerificationService
         if (strtoupper((string) $result->currency) !== $expectedCurrency) {
             $this->flag($payment, $result, 'wrong_currency', 'Paid at the provider in "'.($result->currency ?: 'no currency').'" instead of '.$expectedCurrency.'. Not accepted: check it and refund the customer.');
 
-            return $payment->fresh();
+            return $result;
         }
 
         if ($result->amountCents === null) {
             $this->flag($payment, $result, 'no_amount', 'Paid at the provider, but without an amount. Not accepted: check it by hand.');
 
-            return $payment->fresh();
+            return $result;
         }
 
         // Flagged before: a staff member decides, even if this answer looks right now
         if ($payment->flagged_at !== null) {
-            return $payment->fresh();
+            return $result;
         }
 
         try {
@@ -96,20 +105,23 @@ class PaymentVerificationService
             $this->flag($payment, $result, $reason, 'Paid at the provider but not accepted: '.collect($errors)->flatten()->first().' Check it and refund the customer.');
         }
 
-        return $payment->fresh();
+        return $result;
     }
 
     /**
      * Before the expiry job cancels an unpaid order: close the payment at the provider FIRST (so nothing
      * can be paid any more), then ask one last time (a payment made just before the close still counts).
-     * Returns true when the order may be cancelled now.
+     * Returns true when the order may be cancelled now: closed AND a clear "not paid". If the last question
+     * gets no clear answer, the customer may have paid just before the close: the order waits for the next run.
      */
     public function readyToExpire(Payment $payment): bool
     {
         $gateway = $this->payments->gatewayFor($payment);
-        $closed = $gateway->cancel($payment);
+        $closed = $gateway->cancel($payment) || $this->wasClosedBefore($payment);
 
-        $payment = $this->verify($payment, force: true);
+        // The simulated bank cannot be asked: there, closing is enough
+        $answer = $gateway->canCheckStatus() ? $this->askProvider($payment, $gateway) : null;
+        $payment = $payment->fresh();
         if ($payment->status === 'paid') {
             return false;
         }
@@ -120,14 +132,44 @@ class PaymentVerificationService
             return false;
         }
 
-        if ($closed) {
+        if ($closed && ($answer === null || $this->allowsExpiry($answer))) {
             return true;
         }
 
-        // The provider could not be reached: try again on the next run, but do not hold the stock forever
+        // The provider could not be reached or gave no clear answer: try again on the next run,
+        // but do not hold the stock forever
         $expiresAt = $payment->order->payment_expires_at;
 
         return $expiresAt === null || $expiresAt->lt(now()->subHour());
+    }
+
+    // An earlier run closed it (the payment's diary says "00 Success!"), but got no clear answer after that.
+    // The provider may refuse to close it a second time.
+    private function wasClosedBefore(Payment $payment): bool
+    {
+        return $payment->events()
+            ->where('type', 'close')
+            ->where('http_status', 200)
+            ->where('result', 'like', '00%')
+            ->exists();
+    }
+
+    // Is this a clear answer that lets a CLOSED payment expire? No answer, an error or a half answer is not.
+    // readyToExpire() has already kept every payment that is paid or waits for staff.
+    private function allowsExpiry(ProviderStatus $answer): bool
+    {
+        $word = (string) $answer->providerStatus;
+
+        return match ($answer->state) {
+            ProviderStatus::CANCELLED => true,
+            // Paid, but not accepted, and no open flag any more: staff already reviewed it, so expiry goes on
+            ProviderStatus::PAID => true,
+            // No status at all, or "APPROVED" with an error code, contradicts itself: not clear
+            ProviderStatus::PENDING => $word !== '' && $word !== 'APPROVED',
+            // PayWay's code 6 "tran_id not found": nobody ever started to pay it
+            ProviderStatus::UNKNOWN => preg_match('/^6\b/', $word) === 1,
+            default => false,
+        };
     }
 
     /**

@@ -153,3 +153,7 @@ is required: the title, text and button are optional (a banner can be just a pic
 - Brand filter: brands are plain text on each product and matched by exact name (letter case ignored),
   so "Home&Co" and "Home & Co" would show as two brands. Keep brand spelling the same in the admin form.
 - Deployment steps marked *(Part D)* in `DEPLOYMENT.md` are not written yet (hosting not chosen).
+
+## Known limits
+
+- If PayWay is down for more than 1 hour after an order's deadline, the order is cancelled anyway so stock is not held forever. Revisit when real PayWay is connected.
