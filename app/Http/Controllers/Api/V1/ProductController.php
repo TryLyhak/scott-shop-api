@@ -21,15 +21,10 @@ class ProductController extends Controller
         // Start with active products only, and load each category in one extra query
         $query = Product::query()->forShop();
 
-        // Search in the English name, Khmer name and brand
-        if (! empty($filters['search'])) {
-            $search = $filters['search'];
-            $like = '%'.addcslashes($search, '%_\\').'%'; // % and _ typed by the user are plain text, not wildcards
-            $query->where(function ($q) use ($like) {
-                $q->where('name', 'like', $like)
-                    ->orWhere('name_km', 'like', $like)
-                    ->orWhere('brand', 'like', $like);
-            });
+        // Search in the names, brand, category, description and options (see Product::scopeSearch)
+        $search = trim($filters['search'] ?? '');
+        if ($search !== '') {
+            $query->search($search);
         }
 
         // Category filter by slug. A parent category also includes its children.
@@ -61,6 +56,11 @@ class ProductController extends Controller
         }
         if (isset($filters['max_price'])) {
             $query->whereRaw("{$catalogPrice} <= ?", [$filters['max_price']]);
+        }
+
+        // Searching without a chosen sorting: the best match first, then the newest
+        if ($search !== '' && empty($filters['sort'])) {
+            $query->orderByBestMatch($search);
         }
 
         // Sorting (newest is the default). The id keeps products with the same price in a fixed order.

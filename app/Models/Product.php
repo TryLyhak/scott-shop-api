@@ -203,6 +203,53 @@ class Product extends Model
         return $query->visibleInShop()->with(['category', 'images', 'variants.values.attribute', FlashSaleService::RELATION]);
     }
 
+    /**
+     * The words of a shop search, ready for LIKE. At most 6 words. "shirts" also finds "shirt".
+     *
+     * @return list<string>
+     */
+    public static function searchPatterns(string $search): array
+    {
+        $words = preg_split('/\s+/u', trim($search), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        return array_map(function (string $word): string {
+            $word = preg_match('/^[a-z]{3,}s$/i', $word) ? substr($word, 0, -1) : $word;
+
+            return '%'.addcslashes($word, '%_\\').'%'; // % and _ typed by the user are plain text, not wildcards
+        }, array_slice($words, 0, 6));
+    }
+
+    // The shop search. EVERY word must fit, but each word may fit another part of the product:
+    // its name, brand, description, category (or parent category), or an active option such as "Blue".
+    public function scopeSearch(Builder $query, string $search): Builder
+    {
+        foreach (self::searchPatterns($search) as $like) {
+            $query->where(function (Builder $fits) use ($like) {
+                $fits->whereAny(['name', 'name_km', 'brand', 'description', 'description_km'], 'like', $like)
+                    ->orWhereHas('category', fn (Builder $category) => $category
+                        ->where(fn (Builder $names) => $names
+                            ->whereAny(['name', 'name_km'], 'like', $like)
+                            ->orWhereHas('parent', fn (Builder $parent) => $parent->whereAny(['name', 'name_km'], 'like', $like))))
+                    ->orWhereHas('variants', fn (Builder $variant) => $variant
+                        ->where('is_active', true)
+                        ->whereHas('values', fn (Builder $value) => $value->whereAny(['value', 'value_km'], 'like', $like)));
+            });
+        }
+
+        return $query;
+    }
+
+    // Best match first: the more words fit the name or the brand, the higher the product
+    public function scopeOrderByBestMatch(Builder $query, string $search): Builder
+    {
+        foreach (self::searchPatterns($search) as $like) {
+            $scores[] = '(name LIKE ? OR COALESCE(name_km, \'\') LIKE ? OR COALESCE(brand, \'\') LIKE ?)';
+            $bindings = [...($bindings ?? []), $like, $like, $like];
+        }
+
+        return empty($scores) ? $query : $query->orderByRaw(implode(' + ', $scores).' DESC', $bindings);
+    }
+
     // The buyable versions of this product (only used when has_variants is true)
     public function variants(): HasMany
     {
