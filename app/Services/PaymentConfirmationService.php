@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Events\AdminCountsChanged;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Notifications\PaymentConfirmed;
@@ -106,5 +107,8 @@ class PaymentConfirmationService
         // a repeated confirmation returns early, so it never notifies twice.
         $order->user->notify(new PaymentConfirmed($order, $payment->method));
         app(NotificationService::class)->toStaffWith('payments.view', new PaymentReceivedForStaff($order, $payment->method));
+
+        // LIVE: the paid order now waits for the staff (the admin menu badge)
+        AdminCountsChanged::dispatch();
     }
 }

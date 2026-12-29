@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Events\AdminCountsChanged;
 use App\Models\Payment;
 use App\Notifications\PaymentFlaggedForStaff;
 use App\Payments\PaymentGateway;
@@ -205,6 +206,7 @@ class PaymentVerificationService
 
         if ($isFirstFlag) {
             app(NotificationService::class)->toStaffWith('payments.verify', new PaymentFlaggedForStaff($payment->fresh('order')));
+            AdminCountsChanged::dispatch(); // LIVE: the admin menu badge
         }
     }
 }

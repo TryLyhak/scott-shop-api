@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Events\AdminCountsChanged;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\User;
@@ -54,6 +55,7 @@ class PaymentFlagService
     {
         return $this->locked($paymentId, function (Order $order, Payment $payment) use ($staff, $note) {
             $this->closeFlag($payment, $staff, 'reviewed', $note);
+            AdminCountsChanged::dispatch(); // LIVE: the admin menu badge
 
             $this->audit->record(
                 $staff,
@@ -78,7 +80,7 @@ class PaymentFlagService
                 $this->fail(__('shop.flag.cannot_confirm'));
             }
 
-            // The same last step as an automatic confirmation (customer and staff are told)
+            // The same last step as an automatic confirmation (customer and staff are told, menu badges too)
             $this->confirmations->markPaidLocked($order, $payment, $payment->received_reference);
             $this->closeFlag($payment, $staff, 'confirmed', $reason);
 

@@ -16,6 +16,15 @@ use App\Models\User;
  */
 class AdminAttentionService
 {
+    // The permissions that give at least one count (see countsFor)
+    private const PERMISSIONS = ['orders.update_status', 'payments.verify', 'payments.refund', 'reviews.moderate'];
+
+    // May this person see at least one count? (Who may listen to the live signal: routes/channels.php)
+    public function hasAnyCount(User $user): bool
+    {
+        return array_intersect(self::PERMISSIONS, $this->permissionsOf($user)) !== [];
+    }
+
     /**
      * Only the counts this person can act on. A count they may not see is left out (it is not 0).
      *

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Events\AdminCountsChanged;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\AdminReviewResource;
 use App\Models\Review;
@@ -79,6 +80,11 @@ class ReviewController extends Controller
                 $review,
                 ['from' => $old, 'to' => $data['status'], 'product_id' => $review->product_id],
             );
+
+            // LIVE: the admin menu badge counts only the pending reviews
+            if ($old === 'pending' || $data['status'] === 'pending') {
+                AdminCountsChanged::dispatch();
+            }
         }
 
         return new AdminReviewResource($review);
@@ -100,6 +106,11 @@ class ReviewController extends Controller
 
         $review->delete();
         $this->reviews->refreshProductStats($productId);
+
+        // LIVE: one review less to check (the admin menu badge)
+        if ($review->status === 'pending') {
+            AdminCountsChanged::dispatch();
+        }
 
         return response()->json(['message' => 'The review was deleted.']);
     }

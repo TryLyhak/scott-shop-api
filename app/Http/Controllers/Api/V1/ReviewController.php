@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Events\AdminCountsChanged;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ReviewRequest;
 use App\Http\Resources\ReviewResource;
@@ -97,6 +98,7 @@ class ReviewController extends Controller
 
         // Staff who moderate reviews see that a new one waits for their approval
         $this->notifications->toStaffWith('reviews.moderate', new NewReviewForStaff($review, $product));
+        AdminCountsChanged::dispatch(); // LIVE: the admin menu badge
 
         return response()->json([
             'message' => __('shop.review.thanks'),
@@ -110,12 +112,19 @@ class ReviewController extends Controller
         // Somebody else's review looks like a review that does not exist
         abort_unless($review->user_id === $request->user()->id, 404);
 
+        $wasPending = $review->status === 'pending';
+
         $review->update([
             ...$request->validated(),
             'status' => 'pending',
         ]);
 
         $this->reviews->refreshProductStats($review->product_id);
+
+        // LIVE: it waits for the staff again (the admin menu badge)
+        if (! $wasPending) {
+            AdminCountsChanged::dispatch();
+        }
 
         return response()->json([
             'message' => __('shop.review.updated'),
@@ -130,6 +139,11 @@ class ReviewController extends Controller
 
         $review->delete();
         $this->reviews->refreshProductStats($review->product_id);
+
+        // LIVE: one review less to check (the admin menu badge)
+        if ($review->status === 'pending') {
+            AdminCountsChanged::dispatch();
+        }
 
         return response()->json(['message' => __('shop.review.deleted')]);
     }

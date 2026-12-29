@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Events\AdminCountsChanged;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -59,6 +60,11 @@ class OrderService
             // Staff who follow orders see it in their bell (saved with the cancel, or rolled back with it)
             app(NotificationService::class)->toStaffWith('orders.view', new OrderCancelledForStaff($order));
 
+            // LIVE: the admin menu badge. An unpaid online order was never counted
+            if ($order->payment_method === 'cod') {
+                AdminCountsChanged::dispatch();
+            }
+
             return $order->load(['items', 'statusHistories', 'payments.refund']);
         });
     }
@@ -82,6 +88,12 @@ class OrderService
                 throw ValidationException::withMessages([
                     'status' => ['This order has not been paid yet, so it cannot move forward.'],
                 ]);
+            }
+
+            // LIVE: only an order that leaves "pending" can change the admin menu badge.
+            // Sent after the transaction is saved, so it is safe to ask for it here.
+            if ($order->status === 'pending') {
+                AdminCountsChanged::dispatch();
             }
 
             if ($newStatus === 'cancelled') {

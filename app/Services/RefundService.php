@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Events\AdminCountsChanged;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Refund;
@@ -180,6 +181,11 @@ class RefundService
             // NOTIFY the customer: "approved, we will tell you when it is returned" or "returned"
             $order->user->notify(new RefundUpdated($order, $refund, $done ? 'completed' : 'approved'));
 
+            // LIVE: the admin menu badges. A new order was cancelled, or a refund must still be sent
+            if ($from === 'pending' || ! $done) {
+                AdminCountsChanged::dispatch();
+            }
+
             return $refund;
         });
     }
@@ -254,6 +260,7 @@ class RefundService
         );
 
         $order->user->notify(new RefundUpdated($order, $refund, $done ? 'completed' : 'approved'));
+        AdminCountsChanged::dispatch(); // LIVE: the flag is closed (the admin menu badge)
 
         return $refund;
     }
@@ -307,6 +314,7 @@ class RefundService
             );
 
             $order->user->notify(new RefundUpdated($order, $refund, 'completed'));
+            AdminCountsChanged::dispatch(); // LIVE: the admin menu badge
 
             return $refund;
         });

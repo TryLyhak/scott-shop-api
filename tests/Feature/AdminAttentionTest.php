@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Events\AdminCountsChanged;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Refund;
@@ -10,13 +11,18 @@ use App\Models\Role;
 use App\Models\User;
 use App\Services\OrderService;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
+use RuntimeException;
 use Tests\Concerns\FakesPayWay;
 use Tests\TestCase;
 
 // The admin menu badges: GET /admin/attention-counts, and the orders list with attention=1.
 // A badge counts work that still waits for the staff. Only handling the record lowers it.
+// At the end: the live signal that tells the browsers to ask for the counts again.
 class AdminAttentionTest extends TestCase
 {
     use FakesPayWay;
@@ -406,6 +412,248 @@ class AdminAttentionTest extends TestCase
         $disabled->update(['is_active' => false]);
         Sanctum::actingAs($disabled);
         $this->getJson(self::URL)->assertForbidden()->assertJsonMissingPath('data');
+    }
+
+    // ---- The live signal ----
+
+    private int $signals = 0;
+
+    // Counts the signals that are really sent (after the change is saved)
+    private function listenForSignals(): void
+    {
+        Event::listen(AdminCountsChanged::class, function () {
+            $this->signals++;
+        });
+    }
+
+    // How many signals were sent since the last time we asked
+    private function assertSignals(int $expected, string $after): void
+    {
+        $this->assertSame($expected, $this->signals, "Signals after: {$after}");
+        $this->signals = 0;
+    }
+
+    public function test_the_signal_is_empty_and_goes_only_to_the_private_staff_channel(): void
+    {
+        $event = new AdminCountsChanged;
+
+        $this->assertSame(['private-staff.attention'], array_map(fn ($channel) => $channel->name, $event->broadcastOn()));
+        $this->assertSame('admin.counts', $event->broadcastAs());
+        $this->assertSame([], $event->broadcastWith()); // no order, customer or number in it
+    }
+
+    public function test_orders_send_one_signal_only_when_the_count_can_change(): void
+    {
+        $this->listenForSignals();
+
+        $cash = $this->codOrder();
+        $this->assertSignals(1, 'a new cash order');
+        $online = $this->khqrOrder();
+        $this->assertSignals(0, 'a new online order that is not paid yet');
+
+        $payload = $this->confirmationPayload($this->paymentOf($online));
+        $this->sendConfirmation($payload)->assertOk();
+        $this->assertSignals(1, 'the online order is paid');
+        $this->sendConfirmation($payload);
+        $this->assertSignals(0, 'the bank confirms the same payment again');
+
+        $this->setStatus($cash, 'confirmed');
+        $this->assertSignals(1, 'staff confirm the order');
+        $this->setStatus($cash, 'processing');
+        $this->assertSignals(0, 'a later step of the same order');
+
+        $this->setStatus($this->codOrder(), 'cancelled');
+        $this->assertSignals(2, 'a new cash order, then staff cancel it');
+
+        $cancelled = $this->codOrder();
+        app(OrderService::class)->cancelByCustomer($cancelled->user, $cancelled->id);
+        $this->assertSignals(2, 'a new cash order, then the customer cancels it');
+
+        $unpaid = $this->khqrOrder();
+        app(OrderService::class)->cancelByCustomer($unpaid->user, $unpaid->id);
+        $expired = $this->khqrOrder();
+        $expired->update(['payment_expires_at' => now()->subMinute()]);
+        Artisan::call('orders:expire-unpaid');
+        $this->assertSame('cancelled', $expired->fresh()->status);
+        $this->assertSignals(0, 'unpaid online orders that are cancelled or expire');
+    }
+
+    public function test_flags_and_refunds_send_a_signal(): void
+    {
+        $this->fakePayWay();
+        $this->listenForSignals();
+
+        $order = $this->flaggedOrder();
+        $this->assertSignals(1, 'a payment is flagged');
+        $this->travel(10)->seconds();
+        $this->checkNow($order);
+        $this->assertSignals(0, 'PayWay gives the same answer again');
+        $this->onPayment($order, 'review', ['note' => 'Checked']);
+        $this->assertSignals(1, 'the flag is reviewed');
+
+        $order = $this->flaggedOrder();
+        $this->onPayment($order, 'confirm', ['note' => 'The money is there']);
+        $this->assertSignals(2, 'a flag, then it is confirmed by hand');
+
+        $order = $this->flaggedOrder();
+        $this->onPayment($order, 'refund', ['reason' => 'Wrong currency']);
+        $this->assertSignals(2, 'a flag, then it is refunded');
+        $this->onPayment($order, 'refund/complete', ['portal_reference' => 'RF-1']);
+        $this->assertSignals(1, 'the refund was sent in PayWay');
+
+        // A paid order that staff already confirmed: its PayWay refund is new work
+        $order = $this->paidPayWayOrder();
+        $this->setStatus($order, 'confirmed');
+        $this->assertSignals(2, 'an order is paid and confirmed');
+        $this->onPayment($order, 'refund', ['reason' => 'Customer asked']);
+        $this->assertSignals(1, 'a PayWay refund is approved');
+    }
+
+    public function test_a_refund_that_is_done_at_once_signals_only_for_a_new_order(): void
+    {
+        $new = $this->paidOnlineOrder();
+        $handled = $this->paidOnlineOrder();
+        $this->setStatus($handled, 'confirmed');
+        $this->listenForSignals();
+
+        $this->onPayment($new, 'refund', ['reason' => 'Customer asked']);
+        $this->assertSignals(1, 'a new order is refunded and cancelled');
+        $this->onPayment($handled, 'refund', ['reason' => 'Customer asked']);
+        $this->assertSignals(0, 'an order that was not counted any more is refunded');
+    }
+
+    public function test_reviews_send_a_signal_only_when_the_pending_count_changes(): void
+    {
+        $customer = $this->makeCustomer();
+        $product = $this->makeProduct();
+        $this->placeOrder($customer, $product)->update(['status' => 'delivered']);
+        $moderator = $this->makeStaff('customer_support');
+        $this->listenForSignals();
+
+        $write = fn () => $this->postJson("/api/v1/products/{$product->id}/reviews", ['rating' => 5, 'comment' => 'Good'])->assertCreated();
+        $edit = fn () => $this->patchJson('/api/v1/reviews/'.Review::value('id'), ['rating' => 4, 'comment' => 'Edited'])->assertOk();
+        $moderate = function (string $status) use ($moderator) {
+            Sanctum::actingAs($moderator);
+            $this->patchJson('/api/v1/admin/reviews/'.Review::value('id').'/status', ['status' => $status])->assertOk();
+        };
+
+        Sanctum::actingAs($customer);
+        $write();
+        $this->assertSignals(1, 'a new review');
+        $edit();
+        $this->assertSignals(0, 'an edit of a review that already waits');
+
+        $moderate('approved');
+        $this->assertSignals(1, 'approved');
+        $moderate('approved');
+        $moderate('hidden');
+        $this->assertSignals(0, 'the same status again, then approved to hidden');
+
+        Sanctum::actingAs($customer);
+        $edit();
+        $this->assertSignals(1, 'an edit of a decided review');
+        $this->deleteJson('/api/v1/reviews/'.Review::value('id'))->assertOk();
+        $this->assertSignals(1, 'the customer deletes a waiting review');
+
+        $write();
+        Sanctum::actingAs($moderator);
+        $this->deleteJson('/api/v1/admin/reviews/'.Review::value('id'))->assertOk();
+        $this->assertSignals(2, 'a new review, then staff delete it');
+
+        Sanctum::actingAs($customer);
+        $write();
+        $moderate('approved');
+        $this->signals = 0;
+        $this->deleteJson('/api/v1/admin/reviews/'.Review::value('id'))->assertOk();
+        $this->assertSignals(0, 'staff delete an approved review');
+    }
+
+    public function test_a_change_that_is_refused_or_rolled_back_sends_no_signal(): void
+    {
+        $paid = $this->paidOnlineOrder();
+        $cash = $this->codOrder();
+        $this->listenForSignals();
+
+        // A paid order must be refunded first: the cancel is refused
+        Sanctum::actingAs($this->makeStaff('order_staff'));
+        $this->patchJson("/api/v1/admin/orders/{$paid->id}/status", ['status' => 'cancelled'])->assertUnprocessable();
+
+        try {
+            DB::transaction(function () use ($cash) {
+                app(OrderService::class)->changeStatus($this->makeStaff('order_staff'), $cash->id, 'confirmed', null);
+                throw new RuntimeException('Something failed after the change');
+            });
+        } catch (RuntimeException) {
+            // expected
+        }
+
+        $this->assertSame('pending', $cash->fresh()->status);
+        $this->assertSignals(0, 'nothing was saved');
+    }
+
+    // A real Reverb driver that points at a closed port: every broadcast fails (as in ChatBroadcastTest)
+    private function useReverbDriver(): void
+    {
+        config([
+            'broadcasting.default' => 'reverb',
+            'broadcasting.connections.reverb.key' => 'test-key',
+            'broadcasting.connections.reverb.secret' => 'test-secret',
+            'broadcasting.connections.reverb.app_id' => '1',
+            'broadcasting.connections.reverb.options.host' => '127.0.0.1',
+            'broadcasting.connections.reverb.options.port' => 1,
+            'broadcasting.connections.reverb.options.scheme' => 'http',
+            'broadcasting.connections.reverb.options.useTLS' => false,
+        ]);
+
+        // The channel rules were registered on the "null" driver at boot: register them again
+        Broadcast::forgetDrivers();
+        require base_path('routes/channels.php');
+    }
+
+    private function join(): TestResponse
+    {
+        return $this->postJson('/api/v1/broadcasting/auth', [
+            'socket_id' => '1234.5678',
+            'channel_name' => 'private-staff.attention',
+        ]);
+    }
+
+    public function test_only_active_staff_who_see_a_count_may_listen(): void
+    {
+        $this->useReverbDriver();
+        $this->join()->assertUnauthorized(); // a guest
+
+        foreach (['super_admin', 'store_manager', 'order_staff', 'customer_support'] as $role) {
+            Sanctum::actingAs($this->makeStaff($role));
+            $this->join()->assertOk();
+        }
+        foreach (['orders.update_status', 'payments.verify', 'payments.refund', 'reviews.moderate'] as $permission) {
+            Sanctum::actingAs($this->staffWith($permission));
+            $this->join()->assertOk();
+        }
+
+        $disabled = $this->makeStaff('super_admin');
+        $disabled->update(['is_active' => false]);
+        $refused = [
+            $this->makeStaff('product_manager'),
+            $this->staffWith('orders.view', 'payments.view', 'reports.view'),
+            $this->makeCustomer(),
+            $disabled,
+        ];
+        foreach ($refused as $user) {
+            Sanctum::actingAs($user);
+            $this->join()->assertForbidden();
+        }
+    }
+
+    public function test_orders_still_work_when_reverb_is_not_running(): void
+    {
+        $this->useReverbDriver();
+
+        $order = $this->codOrder(); // the helper checks the 201 answer
+        $this->setStatus($order, 'confirmed');
+
+        $this->assertSame('confirmed', $order->fresh()->status);
     }
 
     // ---- Speed ----

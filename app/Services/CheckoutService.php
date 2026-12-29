@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Events\AdminCountsChanged;
 use App\Exceptions\CheckoutTotalChangedException;
 use App\Models\Cart;
 use App\Models\Coupon;
@@ -309,6 +310,11 @@ class CheckoutService
             // (if anything above fails, they are rolled back with the order)
             $user->notify(new OrderPlaced($order));
             $this->notifications->toStaffWith('orders.view', new NewOrderForStaff($order));
+
+            // LIVE: the admin menu badge. An unpaid online order does not count yet (see markPaidLocked)
+            if (! $isOnline) {
+                AdminCountsChanged::dispatch();
+            }
 
             return [$order->load(['items', 'payments.refund']), true];
         });
