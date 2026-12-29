@@ -109,7 +109,7 @@ class PayWayPaymentTest extends TestCase
         $this->putInCart($customer, $this->makeProduct(['price' => 10]), 1);
 
         Sanctum::actingAs($customer);
-        $this->postJson('/api/v1/checkout', ['address_id' => $address->id, 'payment_method' => 'aba', 'idempotency_key' => Str::random(24)])
+        $this->postJson('/api/v1/checkout', ['address_id' => $address->id, 'payment_method' => 'aba', 'expected_total' => 11.5, 'idempotency_key' => Str::random(24)])
             ->assertUnprocessable()
             ->assertJsonValidationErrors('payment_method');
 
@@ -126,13 +126,29 @@ class PayWayPaymentTest extends TestCase
         $this->putInCart($customer, $product, 2);
 
         Sanctum::actingAs($customer);
-        $this->postJson('/api/v1/checkout', ['address_id' => $address->id, 'payment_method' => 'aba', 'idempotency_key' => Str::random(24)])
+        $this->postJson('/api/v1/checkout', ['address_id' => $address->id, 'payment_method' => 'aba', 'expected_total' => 21.5, 'idempotency_key' => Str::random(24)])
             ->assertUnprocessable()
             ->assertJsonPath('errors.payment_method.0', __('shop.checkout.provider_error'));
 
         $this->assertSame(0, Order::count());
         $this->assertSame(5, $product->fresh()->stock_quantity);
         $this->assertSame(1, $customer->cart->items()->count()); // the cart is still there
+    }
+
+    // QA BUG-01: the customer must agree to a changed total before the bank hears about the order
+    public function test_a_changed_total_never_reaches_payway(): void
+    {
+        $customer = $this->makeCustomer();
+        $address = $this->makeAddress($customer);
+        $this->putInCart($customer, $this->makeProduct(['price' => 20]), 1);
+
+        Sanctum::actingAs($customer);
+        $this->postJson('/api/v1/checkout', ['address_id' => $address->id, 'payment_method' => 'aba', 'expected_total' => 11.5, 'idempotency_key' => Str::random(24)])
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'checkout_total_changed');
+
+        $this->assertSame(0, Order::count());
+        Http::assertNothingSent();
     }
 
     public function test_payway_being_down_at_checkout_is_a_clear_error_not_a_fake_qr(): void
@@ -143,7 +159,7 @@ class PayWayPaymentTest extends TestCase
         $this->putInCart($customer, $this->makeProduct(['price' => 10]), 1);
 
         Sanctum::actingAs($customer);
-        $this->postJson('/api/v1/checkout', ['address_id' => $address->id, 'payment_method' => 'aba', 'idempotency_key' => Str::random(24)])
+        $this->postJson('/api/v1/checkout', ['address_id' => $address->id, 'payment_method' => 'aba', 'expected_total' => 11.5, 'idempotency_key' => Str::random(24)])
             ->assertUnprocessable()
             ->assertJsonValidationErrors('payment_method');
 

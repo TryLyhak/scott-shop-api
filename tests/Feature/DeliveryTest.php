@@ -50,6 +50,7 @@ class DeliveryTest extends TestCase
         $charged = $this->postJson('/api/v1/checkout', [
             'address_id'      => $address->id,
             'payment_method'  => 'cod',
+            'expected_total'  => $quoted,
             'idempotency_key' => Str::random(24),
         ])->assertCreated()->json('data.total');
 

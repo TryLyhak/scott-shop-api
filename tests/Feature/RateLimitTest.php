@@ -167,6 +167,7 @@ class RateLimitTest extends TestCase
             $this->postJson('/api/v1/checkout', [
                 'address_id' => $address->id,
                 'payment_method' => 'cod',
+                'expected_total' => 11.5,
                 'idempotency_key' => "key-guess-{$i}-abcdefghijklmn",
                 'coupon_code' => "GUESS{$i}",
             ])->assertUnprocessable();

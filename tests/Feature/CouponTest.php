@@ -46,7 +46,7 @@ class CouponTest extends TestCase
             $data['coupon_code'] = $code;
         }
 
-        [$order] = app(CheckoutService::class)->placeOrder($customer, $data);
+        [$order] = app(CheckoutService::class)->placeOrder($customer, $this->withExpectedTotal($customer, $data));
 
         return $order;
     }
@@ -186,6 +186,7 @@ class CouponTest extends TestCase
         app(CheckoutService::class)->placeOrder($second, [
             'address_id' => $address->id,
             'payment_method' => 'cod',
+            'expected_total' => 90, // 2 x 50 minus 10%, free delivery
             'idempotency_key' => (string) Str::uuid(),
             'coupon_code' => 'WELCOME10',
         ]);
@@ -207,6 +208,7 @@ class CouponTest extends TestCase
         $queries = $this->queriesInsideTransaction(fn () => app(CheckoutService::class)->placeOrder($customer, [
             'address_id' => $address->id,
             'payment_method' => 'cod',
+            'expected_total' => 90, // 2 x 50 minus 10%, free delivery
             'idempotency_key' => (string) Str::uuid(),
             'coupon_code' => 'welcome10',
         ]));
@@ -248,6 +250,7 @@ class CouponTest extends TestCase
         app(CheckoutService::class)->placeOrder($customer, [
             'address_id' => $address->id,
             'payment_method' => 'cod',
+            'expected_total' => 90, // 2 x 50 minus 10%, free delivery
             'idempotency_key' => (string) Str::uuid(),
             'coupon_code' => 'WELCOME10',
         ]);

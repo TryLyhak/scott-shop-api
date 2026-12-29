@@ -55,6 +55,8 @@ return [
         'max_per_item' => 'You can order at most :max of :name.',
         'no_delivery' => 'We do not deliver to this province yet.',
         'a_product' => 'A product',
+        'total_changed' => 'The total of your order has changed. Please check the new total before you order.',
+        'refresh_page' => 'Please refresh the page to see the current total, then order again.',
     ],
 
     'coupon' => [

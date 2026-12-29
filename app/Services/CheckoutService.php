@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\CheckoutTotalChangedException;
 use App\Models\Cart;
 use App\Models\Coupon;
 use App\Models\Order;
@@ -206,6 +207,15 @@ class CheckoutService
 
             $feeCents = (int) round($quote['fee'] * 100);
             $totalCents = $subtotalCents - $discountCents - $loyaltyCents + $feeCents;
+
+            // 7b. Did the total change since the customer saw it (a new price, a sale that ended, a new
+            // delivery fee...)? Then stop here: nothing is created, charged or used up yet, and the
+            // customer must agree to the new total. Compared in whole cents.
+            $expectedCents = (int) round($data['expected_total'] * 100);
+
+            if ($expectedCents !== $totalCents) {
+                throw new CheckoutTotalChangedException($expectedCents, $totalCents);
+            }
 
             // 8. Create the order, with a copy of the delivery address.
             // An online order must be paid within a time window, or it is cancelled automatically.

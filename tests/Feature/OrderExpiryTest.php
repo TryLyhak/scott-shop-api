@@ -249,6 +249,7 @@ class OrderExpiryTest extends TestCase
             'idempotency_key' => 'expiry-test-0123456789',
             'coupon_code' => 'TEN',
             'redeem_points' => 200,
+            'expected_total' => 35.5, // 2 x 20, minus 10%, minus 2 (200 points), plus 1.50 delivery
         ])->assertCreated()->json('data.id');
         $order = Order::findOrFail($id);
         $order->update(['payment_expires_at' => now()->subMinute()]);

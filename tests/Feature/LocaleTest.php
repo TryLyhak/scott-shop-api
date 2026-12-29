@@ -139,6 +139,7 @@ class LocaleTest extends TestCase
             ->postJson('/api/v1/checkout', [
                 'address_id' => $address->id,
                 'payment_method' => 'cod',
+                'expected_total' => 21.5,
                 'idempotency_key' => Str::random(24),
             ])
             ->assertUnprocessable()
@@ -157,6 +158,7 @@ class LocaleTest extends TestCase
         $this->postJson('/api/v1/checkout', [
             'address_id' => $address->id,
             'payment_method' => 'cod',
+            'expected_total' => 21.5,
             'idempotency_key' => Str::random(24),
         ])
             ->assertUnprocessable()

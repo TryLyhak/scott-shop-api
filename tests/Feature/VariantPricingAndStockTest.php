@@ -75,11 +75,11 @@ class VariantPricingAndStockTest extends TestCase
     private function orderedUnitPrice(User $customer, ProductVariant $variant): float
     {
         Sanctum::actingAs($customer);
-        $order = $this->postJson('/api/v1/checkout', [
+        $order = $this->postJson('/api/v1/checkout', $this->withExpectedTotal($customer, [
             'address_id' => $this->makeAddress($customer)->id,
             'payment_method' => 'cod',
             'idempotency_key' => Str::random(24),
-        ])->assertCreated();
+        ]))->assertCreated();
 
         return (float) collect($order->json('data.items'))->firstWhere('variant_id', $variant->id)['unit_price'];
     }

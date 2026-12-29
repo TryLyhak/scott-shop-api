@@ -38,7 +38,7 @@ class PayWayKhqrTest extends TestCase
         $this->putInCart($customer, $this->makeProduct(['price' => 10]), 1);
         Sanctum::actingAs($customer);
 
-        return $this->postJson('/api/v1/checkout', ['address_id' => $address->id, 'payment_method' => $method, 'idempotency_key' => Str::random(24)]);
+        return $this->postJson('/api/v1/checkout', ['address_id' => $address->id, 'payment_method' => $method, 'expected_total' => 11.5, 'idempotency_key' => Str::random(24)]);
     }
 
     // ---- starting a KHQR payment ----

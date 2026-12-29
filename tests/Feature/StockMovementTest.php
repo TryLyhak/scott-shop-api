@@ -71,11 +71,11 @@ class StockMovementTest extends TestCase
             'product_id' => $product->id, 'variant_id' => $variant->id, 'quantity' => 2,
         ]);
         Sanctum::actingAs($customer);
-        $this->postJson('/api/v1/checkout', [
+        $this->postJson('/api/v1/checkout', $this->withExpectedTotal($customer, [
             'address_id' => $this->makeAddress($customer)->id,
             'payment_method' => 'cod',
             'idempotency_key' => Str::random(24),
-        ])->assertCreated();
+        ]))->assertCreated();
 
         $movement = $this->movements('order_placed')->sole();
         $this->assertSame($variant->id, $movement->variant_id);
@@ -92,7 +92,7 @@ class StockMovementTest extends TestCase
         $address = $this->makeAddress($customer);
         $this->putInCart($customer, $product, 2);
         Sanctum::actingAs($customer);
-        $body = ['address_id' => $address->id, 'payment_method' => 'cod', 'idempotency_key' => 'same-key-123456789012'];
+        $body = ['address_id' => $address->id, 'payment_method' => 'cod', 'expected_total' => 21.5, 'idempotency_key' => 'same-key-123456789012'];
 
         $this->postJson('/api/v1/checkout', $body)->assertCreated();
         $this->postJson('/api/v1/checkout', $body)->assertOk(); // the first order again

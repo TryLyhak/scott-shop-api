@@ -236,11 +236,11 @@ class NotificationTest extends TestCase
 
         $customer = $this->makeCustomer();
         app(CartService::class)->addItem($customer, $product, 2, $medium->id);
-        app(CheckoutService::class)->placeOrder($customer, [
+        app(CheckoutService::class)->placeOrder($customer, $this->withExpectedTotal($customer, [
             'address_id' => $this->makeAddress($customer)->id,
             'payment_method' => 'cod',
             'idempotency_key' => (string) Str::uuid(),
-        ]);
+        ]));
 
         $params = $this->paramsOf($productManager, 'staff.stock.low');
         $this->assertSame(4, $params['stock']);
@@ -339,6 +339,7 @@ class NotificationTest extends TestCase
         $this->postJson('/api/v1/checkout', [
             'address_id' => $this->makeAddress($customer)->id,
             'payment_method' => 'cod',
+            'expected_total' => 31.5,
             'idempotency_key' => (string) Str::uuid(),
         ])->assertUnprocessable();
 

@@ -3,12 +3,17 @@
 namespace Tests;
 
 use App\Models\Address;
+use App\Models\Cart;
 use App\Models\Category;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Product;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\CartService;
+use App\Services\CouponService;
+use App\Services\DeliveryService;
+use App\Services\LoyaltyService;
 use Closure;
 use Database\Seeders\DeliveryZoneSeeder;
 use Database\Seeders\RolePermissionSeeder;
@@ -24,6 +29,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Sanctum;
 use RuntimeException;
 
@@ -122,6 +128,33 @@ abstract class TestCase extends BaseTestCase
         $cart->items()->updateOrCreate(['product_id' => $product->id], ['quantity' => $quantity]);
     }
 
+    /**
+     * Adds "expected_total" to a checkout request: the total the checkout page shows right now.
+     * It is worked out like GET /delivery/quote, but without a request (no login, no rate limit).
+     * 0 when there is no total to show (empty cart, refused coupon...): that checkout is refused anyway.
+     */
+    protected function withExpectedTotal(User $customer, array $data): array
+    {
+        $customer = $customer->fresh();
+        $subtotalCents = (int) round(app(CartService::class)->summarize(Cart::where('user_id', $customer->id)->first())['subtotal'] * 100);
+
+        try {
+            $discountCents = empty($data['coupon_code'])
+                ? 0
+                : app(CouponService::class)->evaluate($customer, $data['coupon_code'], $subtotalCents)['discount_cents'];
+            $goodsCents = $subtotalCents - $discountCents;
+            $pointsCents = app(LoyaltyService::class)->evaluate($customer, $data['redeem_points'] ?? 0, $goodsCents)['discount_cents'];
+        } catch (ValidationException) {
+            return $data + ['expected_total' => 0];
+        }
+
+        $delivery = app(DeliveryService::class)->quote(Address::findOrFail($data['address_id'])->province, $subtotalCents);
+        $feeCents = (int) round(($delivery['fee'] ?? 0) * 100);
+
+        // "+" keeps an expected_total that the test chose itself
+        return $data + ['expected_total' => ($goodsCents - $pointsCents + $feeCents) / 100];
+    }
+
     // Place a real order through the checkout endpoint (cash on delivery unless told otherwise)
     protected function placeOrder(User $customer, Product $product, int $quantity = 1, array $overrides = []): Order
     {
@@ -130,11 +163,11 @@ abstract class TestCase extends BaseTestCase
 
         Sanctum::actingAs($customer);
 
-        $response = $this->postJson('/api/v1/checkout', array_merge([
+        $response = $this->postJson('/api/v1/checkout', $this->withExpectedTotal($customer, array_merge([
             'address_id' => $address->id,
             'payment_method' => 'cod',
             'idempotency_key' => Str::random(24),
-        ], $overrides))->assertCreated();
+        ], $overrides)))->assertCreated();
 
         // Forget the login again: a helper must not leave the test silently signed in as this customer
         $this->app['auth']->forgetGuards();

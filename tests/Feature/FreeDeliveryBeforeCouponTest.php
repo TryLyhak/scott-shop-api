@@ -33,12 +33,12 @@ class FreeDeliveryBeforeCouponTest extends TestCase
         $address = $customer->addresses()->first() ?? $this->makeAddress($customer);
         Sanctum::actingAs($customer);
 
-        return $this->postJson('/api/v1/checkout', array_filter([
+        return $this->postJson('/api/v1/checkout', $this->withExpectedTotal($customer, array_filter([
             'address_id' => $address->id,
             'payment_method' => 'cod',
             'coupon_code' => $code,
             'idempotency_key' => Str::random(24),
-        ]))->assertCreated()->json('data');
+        ])))->assertCreated()->json('data');
     }
 
     public function test_a_50_dollar_cart_with_a_3_dollar_coupon_keeps_free_delivery(): void

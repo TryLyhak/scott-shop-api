@@ -55,11 +55,11 @@ class LoyaltyTest extends TestCase
         $address = $customer->addresses()->first() ?? $this->makeAddress($customer);
         Sanctum::actingAs($customer);
 
-        return $this->postJson('/api/v1/checkout', array_merge([
+        return $this->postJson('/api/v1/checkout', $this->withExpectedTotal($customer, array_merge([
             'address_id' => $address->id,
             'payment_method' => 'cod',
             'idempotency_key' => Str::random(24),
-        ], $extra));
+        ], $extra)));
     }
 
     private function quote(User $customer, array $query = []): TestResponse

@@ -14,11 +14,11 @@ class CheckoutTest extends TestCase
     // The request body of a checkout, with a new unique key unless the test gives one
     private function checkoutData(Address $address, array $overrides = []): array
     {
-        return array_merge([
+        return $this->withExpectedTotal($address->user, array_merge([
             'address_id'      => $address->id,
             'payment_method'  => 'cod',
             'idempotency_key' => Str::random(24),
-        ], $overrides);
+        ], $overrides));
     }
 
     public function test_a_customer_can_place_a_cash_on_delivery_order(): void

@@ -52,11 +52,11 @@ class CheckoutVariantTest extends TestCase
 
     private function checkout(User $customer): Order
     {
-        [$order] = app(CheckoutService::class)->placeOrder($customer, [
+        [$order] = app(CheckoutService::class)->placeOrder($customer, $this->withExpectedTotal($customer, [
             'address_id'      => $this->makeAddress($customer)->id,
             'payment_method'  => 'cod',
             'idempotency_key' => (string) Str::uuid(),
-        ]);
+        ]));
 
         return $order;
     }

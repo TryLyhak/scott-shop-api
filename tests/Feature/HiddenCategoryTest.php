@@ -324,7 +324,7 @@ class HiddenCategoryTest extends TestCase
         $this->switchOff($which);
 
         Sanctum::actingAs($customer);
-        $this->postJson('/api/v1/checkout', ['address_id' => $address->id, 'payment_method' => 'cod', 'idempotency_key' => Str::random(24)])
+        $this->postJson('/api/v1/checkout', ['address_id' => $address->id, 'payment_method' => 'cod', 'expected_total' => 11.5, 'idempotency_key' => Str::random(24)])
             ->assertUnprocessable()
             ->assertJsonPath('errors.cart.0', 'Linen Shirt is no longer available.');
 
