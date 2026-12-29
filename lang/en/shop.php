@@ -202,4 +202,16 @@ return [
             'salutation' => 'Scott Shop',
         ],
     ],
+
+    // The email after an order is placed
+    'order_mail' => [
+        'subject' => 'We received your order :number',
+        'greeting' => 'Thank you for your order!',
+        'intro' => 'We received your order :number. Here is what you bought:',
+        'total' => 'Total, with discounts and delivery: :total',
+        'pay_cash' => 'You pay in cash when your order arrives.',
+        'pay_online' => 'If you have not paid yet, open your order to finish the payment.',
+        'action' => 'View my order',
+        'salutation' => 'Scott Shop',
+    ],
 ];
