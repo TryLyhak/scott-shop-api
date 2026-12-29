@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Models\Product;
+use App\Services\FlashSaleService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -47,33 +48,32 @@ class SaveFlashSaleRequest extends FormRequest
         ];
     }
 
-    // A percent discount cannot be above 100, and a fixed discount can never make the product
-    // (or one of its options) free. Checked for each product line.
+    // A discount can never make the product (or one of its options) free: a percent discount must be
+    // under 100, and what is left must be at least one cent. Checked for each product line.
     public function after(): array
     {
         return [
             function ($validator) {
                 foreach ((array) $this->input('products', []) as $index => $line) {
-                    if (is_array($line) && ($line['discount_type'] ?? null) === 'percent' && (float) ($line['discount_value'] ?? 0) > 100) {
-                        $validator->errors()->add("products.{$index}.discount_value", 'A percent discount cannot be more than 100.');
+                    if (is_array($line) && ($line['discount_type'] ?? null) === 'percent' && (float) ($line['discount_value'] ?? 0) >= 100) {
+                        $validator->errors()->add("products.{$index}.discount_value", __('shop.flash_sale.percent_too_big'));
                     }
                 }
             },
-            fn ($validator) => $this->checkFixedDiscounts($validator),
+            fn ($validator) => $this->checkNothingIsFree($validator),
         ];
     }
 
     /**
-     * A fixed discount must be smaller than the cheapest full price a customer can buy:
+     * The discount must leave at least one cent of the cheapest full price a customer can buy:
      * the product price, or for a product with options the price of its cheapest active option.
-     * (The flash discount is taken from that full price, see FlashSaleService::priceFor.)
+     * (The same calculation as the shop's price, see FlashSaleService::priceFor.)
      */
-    private function checkFixedDiscounts(Validator $validator): void
+    private function checkNothingIsFree(Validator $validator): void
     {
         // Only lines that passed the basic rules (a known product and a positive number)
         $lines = collect((array) $this->input('products', []))
             ->filter(fn ($line, $index) => is_array($line)
-                && ($line['discount_type'] ?? null) === 'fixed'
                 && is_numeric($line['discount_value'] ?? null)
                 && ! $validator->errors()->has("products.{$index}.*"));
 
@@ -81,9 +81,11 @@ class SaveFlashSaleRequest extends FormRequest
             return;
         }
 
-        // One query for all the products, with their active options
+        $flashSales = app(FlashSaleService::class);
+
+        // One query for all the products, with their options
         $products = Product::query()
-            ->with(['variants' => fn ($query) => $query->where('is_active', true)])
+            ->with('variants')
             ->whereIn('id', $lines->pluck('product_id')->filter(fn ($id) => is_numeric($id)))
             ->get()
             ->keyBy('id');
@@ -94,16 +96,15 @@ class SaveFlashSaleRequest extends FormRequest
                 continue;
             }
 
-            // Prices in whole cents. An option without its own price uses the product price.
-            $productCents = (int) round((float) $product->price * 100);
-            $cheapestCents = $product->has_variants && $product->variants->isNotEmpty()
-                ? $product->variants->min(fn ($variant) => $variant->price !== null ? (int) round((float) $variant->price * 100) : $productCents)
-                : $productCents;
+            $cheapestCents = $flashSales->cheapestFullPriceCents($product);
 
-            if ((int) round((float) $line['discount_value'] * 100) >= $cheapestCents) {
+            if ($flashSales->discountedCents($cheapestCents, $line['discount_type'], (float) $line['discount_value']) <= 0) {
+                $price = '$'.number_format($cheapestCents / 100, 2);
                 $validator->errors()->add(
                     "products.{$index}.discount_value",
-                    __('shop.flash_sale.discount_too_big', ['price' => '$'.number_format($cheapestCents / 100, 2)]),
+                    $line['discount_type'] === 'fixed'
+                        ? __('shop.flash_sale.discount_too_big', ['price' => $price])
+                        : __('shop.flash_sale.makes_free', ['name' => $product->displayName(), 'price' => $price]),
                 );
             }
         }

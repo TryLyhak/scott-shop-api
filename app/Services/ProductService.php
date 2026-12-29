@@ -14,7 +14,7 @@ use Illuminate\Support\Str;
  */
 class ProductService
 {
-    public function __construct(private AuditLogger $audit, private StockService $stock) {}
+    public function __construct(private AuditLogger $audit, private StockService $stock, private FlashSaleService $flashSales) {}
 
     /**
      * Creates a product from checked data (the fields of StoreProductRequest).
@@ -58,6 +58,17 @@ class ProductService
     public function update(?User $actor, Product $product, array $data): Product
     {
         $product->fill($data);
+
+        // A new price may not make the product free during a flash sale. With options, the product
+        // price only counts when an active option follows it (or when no option is active).
+        if ($product->isDirty('price')) {
+            $optionPrices = $product->has_variants ? $product->variants()->where('is_active', true)->pluck('price') : collect();
+
+            if ($optionPrices->isEmpty() || $optionPrices->contains(null)) {
+                $this->flashSales->ensurePriceIsNotFree($product, $product->price);
+            }
+        }
+
         $changed = $product->getDirty();
         $before = array_intersect_key($product->getOriginal(), $changed);
         $product->save();

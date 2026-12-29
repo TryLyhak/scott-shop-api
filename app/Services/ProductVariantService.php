@@ -16,7 +16,7 @@ use Illuminate\Validation\ValidationException;
 // moment can never create the same combination twice.
 class ProductVariantService
 {
-    public function __construct(private AuditLogger $audit) {}
+    public function __construct(private AuditLogger $audit, private FlashSaleService $flashSales) {}
 
     /**
      * Adds a variant to a product.
@@ -37,6 +37,11 @@ class ProductVariantService
             $valueIds = $this->normalizeIds($data['attribute_value_ids']);
             $this->ensureValidCombination($product, $valueIds);
             $this->ensureSalePriceIsLower($data['price'] ?? null, $data['sale_price'] ?? null);
+
+            // An option that can be bought may not be free during a flash sale (no own price = the product price)
+            if ($data['is_active'] ?? true) {
+                $this->flashSales->ensurePriceIsNotFree($product, $data['price'] ?? $product->price);
+            }
 
             $variant = $product->variants()->create(collect($data)->except('attribute_value_ids')->all());
             $variant->values()->sync($valueIds);
@@ -77,6 +82,12 @@ class ProductVariantService
             $this->ensureSalePriceIsLower($price, $salePrice);
 
             $variant->fill(collect($data)->except('attribute_value_ids')->all());
+
+            // The same check as for a new option, when its price changes or it is switched on
+            if ($variant->is_active && $variant->isDirty(['price', 'is_active'])) {
+                $this->flashSales->ensurePriceIsNotFree($product, $variant->price ?? $product->price);
+            }
+
             $changed = $variant->getDirty();
             $before = array_intersect_key($variant->getOriginal(), $changed);
             $variant->save();

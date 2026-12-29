@@ -21,6 +21,9 @@ class FlashSaleService
      * Rule: a flash discount and the normal sale price never stack. The customer gets the
      * LOWER of the two. "flash_sale" is only filled in when the flash price is the one used.
      *
+     * A flash sale never makes a product free: a flash price of $0 is ignored. Staff cannot save
+     * such a sale or price, but this rule also covers wrong data that is already in the database.
+     *
      * @return array{unit_cents: int, flash_sale: ?FlashSale}
      */
     public function priceFor(Product $product, ?ProductVariant $variant = null): array
@@ -42,8 +45,9 @@ class FlashSaleService
         $baseCents = $this->toCents($variant ? $variant->effective_price : $product->price);
         $flashCents = $this->discountedCents($baseCents, $item->discount_type, (float) $item->discount_value);
 
-        // The normal sale price is cheaper (or the same): keep it, no flash sale
-        if ($flashCents >= $normalCents) {
+        // The flash price would be $0, or the normal sale price is cheaper (or the same):
+        // keep the normal price, no flash sale
+        if ($flashCents <= 0 || $flashCents >= $normalCents) {
             return ['unit_cents' => $normalCents, 'flash_sale' => null];
         }
 
@@ -58,6 +62,46 @@ class FlashSaleService
             : $this->toCents($value);
 
         return max(0, $baseCents - $discountCents);
+    }
+
+    /**
+     * The lowest full price a customer can buy this product for, in cents: the product price, or for
+     * a product with options the price of its cheapest ACTIVE option (no own price = the product price).
+     * The flash discount is taken from this full price, see priceFor().
+     */
+    public function cheapestFullPriceCents(Product $product): int
+    {
+        $productCents = $this->toCents($product->price);
+        $variants = $product->has_variants ? $product->variants->where('is_active', true) : collect();
+
+        return $variants->isEmpty()
+            ? $productCents
+            : $variants->min(fn (ProductVariant $variant) => $variant->price !== null ? $this->toCents($variant->price) : $productCents);
+    }
+
+    /**
+     * Call this before a new price is saved. Throws a 422 when a running or planned flash sale
+     * of this product would make it free at that price.
+     */
+    public function ensurePriceIsNotFree(Product $product, float|string|null $fullPrice): void
+    {
+        $item = FlashSaleProduct::query()
+            ->with('flashSale')
+            ->where('product_id', $product->id)
+            ->whereHas('flashSale', fn ($sale) => $sale->where('is_active', true)->where('ends_at', '>', now()))
+            ->get()
+            ->first(fn (FlashSaleProduct $item) => $this->discountedCents($this->toCents($fullPrice), $item->discount_type, (float) $item->discount_value) <= 0);
+
+        if ($item) {
+            $value = (float) $item->discount_value;
+
+            throw ValidationException::withMessages([
+                'price' => __('shop.flash_sale.price_too_low', [
+                    'sale' => $item->flashSale->name,
+                    'discount' => $item->discount_type === 'percent' ? $value.'%' : '$'.number_format($value, 2),
+                ]),
+            ]);
+        }
     }
 
     /**
@@ -113,6 +157,12 @@ class FlashSaleService
             // An inactive sale changes no price, so it can never conflict
             if ($sale->is_active) {
                 $this->ensureNoOverlap($productIds, $sale->starts_at, $sale->ends_at, $sale->id);
+
+                // Switched on again, or new dates, without sending the products: the prices may have
+                // changed since the discounts were saved (SaveFlashSaleRequest checks the sent ones)
+                if (! isset($data['products']) && $sale->ends_at->isFuture() && $sale->isDirty(['is_active', 'starts_at', 'ends_at'])) {
+                    $this->ensureNothingIsFree($lines);
+                }
             }
 
             $sale->save();
@@ -171,6 +221,33 @@ class FlashSaleService
         }
 
         throw ValidationException::withMessages($errors);
+    }
+
+    /**
+     * Throws a 422 that names each product the saved discounts would make free.
+     *
+     * @param  array<int, array{product_id: int, discount_type: string, discount_value: float|string}>  $lines
+     */
+    private function ensureNothingIsFree(array $lines): void
+    {
+        $products = Product::with('variants')->findMany(array_column($lines, 'product_id'))->keyBy('id');
+
+        $errors = [];
+        foreach ($lines as $index => $line) {
+            $product = $products[$line['product_id']];
+            $cents = $this->cheapestFullPriceCents($product);
+
+            if ($this->discountedCents($cents, $line['discount_type'], (float) $line['discount_value']) <= 0) {
+                $errors["products.{$index}.discount_value"] = __('shop.flash_sale.makes_free', [
+                    'name' => $product->displayName(),
+                    'price' => '$'.number_format($cents / 100, 2),
+                ]);
+            }
+        }
+
+        if ($errors) {
+            throw ValidationException::withMessages($errors);
+        }
     }
 
     // Money as whole cents, to avoid rounding errors

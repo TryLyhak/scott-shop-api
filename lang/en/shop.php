@@ -131,6 +131,9 @@ return [
 
     'flash_sale' => [
         'discount_too_big' => 'A fixed discount must be less than :price, the cheapest price a customer can buy this product for. Otherwise it would be free.',
+        'percent_too_big' => 'A percent discount must be less than 100. Otherwise the product would be free.',
+        'makes_free' => 'This discount would make :name free (its cheapest price is :price). Use a smaller discount.',
+        'price_too_low' => 'With the flash sale ":sale" (:discount off), this price would make the product free. Use a higher price, or change the flash sale first.',
     ],
 
     // Dates typed by staff (coupons, flash sales, banners)

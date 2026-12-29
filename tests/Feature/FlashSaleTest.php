@@ -117,13 +117,15 @@ class FlashSaleTest extends TestCase
         $this->assertNull($this->productJson($product)['flash_sale']);
     }
 
-    public function test_a_fixed_discount_never_goes_below_zero(): void
+    public function test_a_fixed_discount_bigger_than_the_price_is_ignored(): void
     {
         $cheap = $this->makeProduct(['price' => 10]);
         $other = $this->makeProduct(['price' => 30]);
         $this->makeSale([[$cheap, 'fixed', 15], [$other, 'fixed', 5.5]], '2026-12-09 00:00', '2026-12-11 00:00');
 
-        $this->assertEquals(0, $this->productJson($cheap)['current_price']);
+        // QA BUG-02: never free and never below zero. The product keeps its normal price.
+        $this->assertEquals(10, $this->productJson($cheap)['current_price']);
+        $this->assertNull($this->productJson($cheap)['flash_sale']);
         $this->assertEquals(24.5, $this->productJson($other)['current_price']);
     }
 
