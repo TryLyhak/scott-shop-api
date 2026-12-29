@@ -204,35 +204,66 @@ class Product extends Model
     }
 
     /**
-     * The words of a shop search, ready for LIKE. At most 6 words. "shirts" also finds "shirt".
+     * The words of a shop search, ready for LIKE. At most 6 words. Each word is a list of
+     * patterns, and one of them must fit: "batteries" is ["%batterie%", "%battery%"].
      *
-     * @return list<string>
+     * @return list<list<string>>
      */
     public static function searchPatterns(string $search): array
     {
         $words = preg_split('/\s+/u', trim($search), -1, PREG_SPLIT_NO_EMPTY) ?: [];
 
-        return array_map(function (string $word): string {
-            $word = preg_match('/^[a-z]{3,}s$/i', $word) ? substr($word, 0, -1) : $word;
+        return array_map(fn (string $word): array => array_map(
+            fn (string $form): string => '%'.addcslashes($form, '%_\\').'%', // % and _ typed by the user are plain text, not wildcards
+            self::singularForms($word),
+        ), array_slice($words, 0, 6));
+    }
 
-            return '%'.addcslashes($word, '%_\\').'%'; // % and _ typed by the user are plain text, not wildcards
-        }, array_slice($words, 0, 6));
+    /**
+     * An English plural becomes its singular, so "t-shirts" finds "T-Shirt". Any other word stays
+     * as it is. The plural itself is still found, because LIKE also fits a part of a word.
+     *
+     * @return list<string>
+     */
+    private static function singularForms(string $word): array
+    {
+        // Only letters (a hyphen is fine: "t-shirts"), at least 3 before the "s", and not "dress"
+        if (! preg_match('/^([a-z0-9]+-)*[a-z]{3,}s$/i', $word) || preg_match('/ss$/i', $word)) {
+            return [$word];
+        }
+
+        return match (true) {
+            // "hoodies" -> "hoodie", but "batteries" -> "battery": we cannot know, so try both
+            preg_match('/[a-z]{3}ies$/i', $word) === 1 => [substr($word, 0, -1), substr($word, 0, -3).'y'],
+            // "dresses", "watches", "brushes", "boxes" (not "cases": "cas" would also find "Casual")
+            preg_match('/[a-z]{2}(ss|ch|sh|x)es$/i', $word) === 1 => [substr($word, 0, -2)],
+            default => [substr($word, 0, -1)],
+        };
+    }
+
+    // One of the patterns must fit one of the columns
+    private static function whereFits(Builder $query, array $columns, array $patterns): Builder
+    {
+        return $query->where(function (Builder $fits) use ($columns, $patterns) {
+            foreach ($patterns as $like) {
+                $fits->orWhereAny($columns, 'like', $like);
+            }
+        });
     }
 
     // The shop search. EVERY word must fit, but each word may fit another part of the product:
     // its name, brand, description, category (or parent category), or an active option such as "Blue".
     public function scopeSearch(Builder $query, string $search): Builder
     {
-        foreach (self::searchPatterns($search) as $like) {
-            $query->where(function (Builder $fits) use ($like) {
-                $fits->whereAny(['name', 'name_km', 'brand', 'description', 'description_km'], 'like', $like)
+        foreach (self::searchPatterns($search) as $patterns) {
+            $query->where(function (Builder $fits) use ($patterns) {
+                self::whereFits($fits, ['name', 'name_km', 'brand', 'description', 'description_km'], $patterns)
                     ->orWhereHas('category', fn (Builder $category) => $category
-                        ->where(fn (Builder $names) => $names
-                            ->whereAny(['name', 'name_km'], 'like', $like)
-                            ->orWhereHas('parent', fn (Builder $parent) => $parent->whereAny(['name', 'name_km'], 'like', $like))))
+                        ->where(fn (Builder $names) => self::whereFits($names, ['name', 'name_km'], $patterns)
+                            ->orWhereHas('parent', fn (Builder $parent) => self::whereFits($parent, ['name', 'name_km'], $patterns))))
                     ->orWhereHas('variants', fn (Builder $variant) => $variant
                         ->where('is_active', true)
-                        ->whereHas('values', fn (Builder $value) => $value->whereAny(['value', 'value_km'], 'like', $like)));
+                        ->whereHas('values', fn (Builder $value) => self::whereFits($value, ['value', 'value_km'], $patterns)));
             });
         }
 
@@ -242,12 +273,18 @@ class Product extends Model
     // Best match first: the more words fit the name or the brand, the higher the product
     public function scopeOrderByBestMatch(Builder $query, string $search): Builder
     {
-        foreach (self::searchPatterns($search) as $like) {
-            $scores[] = '(name LIKE ? OR COALESCE(name_km, \'\') LIKE ? OR COALESCE(brand, \'\') LIKE ?)';
-            $bindings = [...($bindings ?? []), $like, $like, $like];
+        $scores = [];
+        $bindings = [];
+        foreach (self::searchPatterns($search) as $patterns) {
+            // 1 when the word fits (in any of its forms), otherwise 0
+            $fits = array_fill(0, count($patterns), 'name LIKE ? OR COALESCE(name_km, \'\') LIKE ? OR COALESCE(brand, \'\') LIKE ?');
+            $scores[] = '('.implode(' OR ', $fits).')';
+            foreach ($patterns as $like) {
+                array_push($bindings, $like, $like, $like);
+            }
         }
 
-        return empty($scores) ? $query : $query->orderByRaw(implode(' + ', $scores).' DESC', $bindings);
+        return $scores ? $query->orderByRaw(implode(' + ', $scores).' DESC', $bindings) : $query;
     }
 
     // The buyable versions of this product (only used when has_variants is true)

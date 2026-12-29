@@ -155,7 +155,7 @@ Route::prefix('v1')->group(function () {
     Route::get('/categories', [CategoryController::class, 'index']);
 
     // Public product listing route
-    Route::get('/products', [ProductController::class, 'index']);
+    Route::get('/products', [ProductController::class, 'index'])->middleware('throttle:product-search');
     // The brands of the products the shop shows, with counts (for the brand filter)
     Route::get('/brands', [BrandController::class, 'index']);
     // Everything the home page shows (featured, new arrivals, best sellers, categories)

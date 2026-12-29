@@ -70,10 +70,140 @@ class ProductSearchTest extends TestCase
         $this->assertSame(['Side Table', 'Desk Lamp'], $this->namesFor('lamp', '&sort=newest'));
     }
 
+    // ---- Plurals (QA review M2) ----
+
+    /** @return array<string, array{string, string}> */
+    public static function plurals(): array
+    {
+        return [
+            '-s' => ['shirts', 'Cotton Shirt'],
+            '-s with a hyphen' => ['t-shirts', 'Classic T-Shirt'],
+            '-s in capitals' => ['T-SHIRTS', 'Classic T-Shirt'],
+            '-es after ss' => ['dresses', 'Summer Dress'],
+            '-es after ch' => ['watches', 'Steel Watch'],
+            '-es after sh' => ['brushes', 'Paint Brush'],
+            '-es after x' => ['boxes', 'Lunch Box'],
+            '-es with a hyphen' => ['lunch-boxes', 'Kids Lunch-Box'],
+            '-ies becomes -y' => ['batteries', 'AA Battery'],
+            '-ies becomes -ie' => ['hoodies', 'Warm Hoodie'],
+            '-e and s' => ['shoes', 'Running Shoe'],
+            'the product itself has the plural' => ['batteries', 'Pack of Batteries'],
+            'a word that ends in ss' => ['dress', 'Summer Dress'],
+            'the singular, as before' => ['t-shirt', 'Classic T-Shirt'],
+        ];
+    }
+
+    #[DataProvider('plurals')]
+    public function test_a_plural_finds_the_product(string $search, string $name): void
+    {
+        $this->makeProduct(['name' => $name]);
+
+        $this->assertContains($name, $this->namesFor($search));
+        // Together with another word of the name, too
+        $this->assertSame([$name], $this->namesFor(explode(' ', $name)[0].' '.$search));
+    }
+
+    /** @return array<string, array{string, list<string>}> */
+    public static function wordPatterns(): array
+    {
+        return [
+            'dresses (3 letters before ss)' => ['dresses', ['%dress%']],
+            'watches' => ['watches', ['%watch%']],
+            'brushes (3 letters before sh)' => ['brushes', ['%brush%']],
+            'boxes (2 letters before x)' => ['boxes', ['%box%']],
+            'batteries' => ['batteries', ['%batterie%', '%battery%']],
+            't-shirts' => ['t-shirts', ['%t-shirt%']],
+            'dress stays' => ['dress', ['%dress%']],
+            'axes is axe (1 letter before x)' => ['axes', ['%axe%']],
+        ];
+    }
+
+    #[DataProvider('wordPatterns')]
+    public function test_a_plural_becomes_exactly_this_singular(string $word, array $patterns): void
+    {
+        $this->assertSame([$patterns], Product::searchPatterns($word));
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function unrelated(): array
+    {
+        return [
+            'cases is not "cas"' => ['cases', 'Casual Hat'],
+            'ties is not "ty"' => ['ties', 'Party Plate'],
+            'axes is not "ax"' => ['axes', 'Max Speaker'],
+            'dress is not "dres"' => ['dress', 'Dresden Vase'],
+            'a hyphen is not "any text"' => ['t-shirts', 'Tall Shirt'],
+        ];
+    }
+
+    #[DataProvider('unrelated')]
+    public function test_a_plural_does_not_find_unrelated_products(string $search, string $name): void
+    {
+        $this->makeProduct(['name' => $name]);
+
+        $this->assertNotContains($name, $this->namesFor($search));
+    }
+
+    public function test_a_plural_that_fits_the_name_still_comes_first(): void
+    {
+        $this->makeProduct(['name' => 'AA Battery']);
+        $this->makeProduct(['name' => 'Desk Lamp', 'description' => 'Works on batteries.']); // newer
+
+        $this->assertSame(['AA Battery', 'Desk Lamp'], $this->namesFor('batteries'));
+    }
+
+    public function test_special_characters_are_only_text(): void
+    {
+        foreach (["' OR 1=1 -- ", "dresses'); DROP TABLE products;--", '_-boxes', '%ies', '\\\\-ies'] as $search) {
+            $this->assertSame([], $this->namesFor($search), $search);
+        }
+        $this->assertSame(2, Product::count());
+    }
+
+    public function test_a_plural_never_finds_a_hidden_product(): void
+    {
+        $this->makeProduct(['name' => 'AA Battery', 'status' => 'draft']);
+        $hidden = Category::create(['name' => 'Old', 'slug' => 'old', 'is_active' => false]);
+        $this->makeProduct(['name' => 'Car Battery', 'category_id' => $hidden->id]);
+
+        $this->assertSame([], $this->namesFor('batteries'));
+    }
+
     public function test_a_hidden_product_is_never_found(): void
     {
         Product::where('name', 'Sovanna Book 14')->update(['status' => 'draft']);
 
         $this->assertSame([], $this->namesFor('laptop'));
+    }
+
+    // ---- The limit on searching (QA review L10) ----
+
+    public function test_searching_is_limited_to_120_a_minute_and_nothing_else_is(): void
+    {
+        for ($i = 1; $i <= 120; $i++) {
+            $this->getJson('/api/v1/products?search=linen')->assertOk();
+        }
+        $this->getJson('/api/v1/products?search=linen')->assertTooManyRequests()->assertHeader('Retry-After');
+
+        // Looking around still works: the list without a search, a product, the home page, the menu
+        foreach (['products', 'products?search=', 'products?category=laptops', 'products/'.Product::first()->slug, 'home', 'categories', 'brands'] as $url) {
+            $this->getJson("/api/v1/{$url}")->assertOk();
+        }
+
+        // Another visitor (another IP address) can search
+        $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.2'])->getJson('/api/v1/products?search=linen')->assertOk();
+        $this->withServerVariables(['REMOTE_ADDR' => '127.0.0.1']);
+
+        // After a minute it works again
+        $this->travel(61)->seconds();
+        $this->getJson('/api/v1/products?search=linen')->assertOk();
+    }
+
+    public function test_only_looking_around_never_uses_up_the_search_limit(): void
+    {
+        for ($i = 1; $i <= 130; $i++) {
+            $this->getJson('/api/v1/products?per_page=1')->assertOk();
+        }
+        $this->getJson('/api/v1/products?search=linen')->assertOk();
     }
 }

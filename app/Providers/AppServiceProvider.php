@@ -104,6 +104,13 @@ class AppServiceProvider extends ServiceProvider
         // Public product lookups (a guest's recently viewed list, the compare page)
         RateLimiter::for('product-lookup', $perUser(60));
         RateLimiter::for('product-compare', $perUser(60));
+        // Searching products, also the suggestions while typing (about 1 request per typed word).
+        // Per IP address: this public route does not read who is signed in. Several customers can
+        // share one address (a phone network, an office), so it is generous.
+        // The same address without a search is only looking around: no limit.
+        RateLimiter::for('product-search', fn (Request $request) => $request->filled('search')
+            ? $perIp(120)($request)
+            : Limit::none());
 
         // Admin: report downloads build big files
         RateLimiter::for('report-export', $perUser(20));
