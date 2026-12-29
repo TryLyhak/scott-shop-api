@@ -62,11 +62,9 @@ class BestSellerService
      */
     public function forShop(int $limit = 8): Collection
     {
-        $sellable = fn () => Product::query()->visibleInShop()->inStock()->select('id');
-
-        $ids = $this->ranking(now()->subDays(self::SHOP_WINDOW_DAYS), $limit, $sellable())->pluck('product_id');
+        $ids = $this->ranking(now()->subDays(self::SHOP_WINDOW_DAYS), $limit, $this->sellableIds())->pluck('product_id');
         if ($ids->count() < self::SHOP_MIN_PRODUCTS) {
-            $ids = $this->ranking(null, $limit, $sellable())->pluck('product_id');
+            $ids = $this->ranking(null, $limit, $this->sellableIds())->pluck('product_id');
         }
 
         $position = $ids->flip(); // product id => place in the ranking
@@ -76,5 +74,24 @@ class BestSellerService
             ->get()
             ->sortBy(fn (Product $product) => $position[$product->id])
             ->values();
+    }
+
+    /**
+     * Would forShop() find anything? One small query, for the shop menu (it is on every page).
+     * No 90 days here: with fewer than 4 products forShop() looks at all time, so one old sale is enough.
+     */
+    public function hasAny(): bool
+    {
+        return OrderItem::query()
+            ->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->whereNotIn('orders.status', self::NOT_SOLD)
+            ->whereIn('order_items.product_id', $this->sellableIds())
+            ->exists();
+    }
+
+    // The products the shop may show and can sell now
+    private function sellableIds(): Builder
+    {
+        return Product::query()->visibleInShop()->inStock()->select('id');
     }
 }
