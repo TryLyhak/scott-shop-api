@@ -42,6 +42,11 @@ class OrderController extends Controller
             }
         }
 
+        // attention=1: exactly the orders counted by the badge in the admin menu
+        if (! empty($filters['attention'])) {
+            $query->needsAttention();
+        }
+
         // The days are Phnom Penh days: turned into UTC times, like the database stores them
         $timezone = config('shop.timezone');
         if (! empty($filters['date_from'])) {

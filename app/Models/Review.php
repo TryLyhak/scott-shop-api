@@ -42,5 +42,11 @@ class Review extends Model
     {
         return $query->where('status', 'approved');
     }
+
+    // Review::pending()->get() returns the reviews that wait for a staff decision
+    public function scopePending(Builder $query): Builder
+    {
+        return $query->where('status', 'pending');
+    }
 }
 

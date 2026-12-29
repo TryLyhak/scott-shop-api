@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AddressController;
+use App\Http\Controllers\Api\V1\Admin\AttentionController;
 use App\Http\Controllers\Api\V1\Admin\AttributeController;
 use App\Http\Controllers\Api\V1\Admin\AttributeValueController;
 use App\Http\Controllers\Api\V1\Admin\AuditLogController;
@@ -263,6 +264,9 @@ Route::prefix('v1')->group(function () {
         Route::post('/payments/{payment}/refund/complete', [PaymentRefundController::class, 'complete'])
             ->middleware('permission:payments.refund')
             ->whereNumber('payment');
+        // The menu badges. No single permission here: the answer holds only the counts this person
+        // has the permission for (AdminAttentionService), and customers are refused (403).
+        Route::get('/attention-counts', [AttentionController::class, 'index']);
         Route::get('/dashboard', [DashboardController::class, 'index'])
             ->middleware('permission:reports.view');
         // Reports: on screen with reports.view; the CSV file needs reports.export (and is audited)

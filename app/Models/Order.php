@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -82,6 +83,20 @@ class Order extends Model
         } while (static::where('order_number', $number)->exists());
 
         return $number;
+    }
+
+    /**
+     * New orders the staff can start on now: still "pending", and Cash on Delivery or already paid.
+     * An unpaid online order is left out: it waits for the customer (see OrderService::changeStatus).
+     *
+     * @param  Builder<Order>  $query
+     */
+    public function scopeNeedsAttention(Builder $query): void
+    {
+        // The "or" stays inside its own brackets, so it can be combined with other filters
+        $query->where('status', 'pending')->where(fn (Builder $either) => $either
+            ->where('payment_method', 'cod')
+            ->orWhere('payment_status', 'paid'));
     }
 
     public function user(): BelongsTo

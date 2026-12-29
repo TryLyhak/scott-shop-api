@@ -196,6 +196,12 @@ Wrong values get a 422 response with the error for each field.
 | POST | `/api/v1/wishlist/{product}` | sanctum | - | WishlistController@store |
 | DELETE | `/api/v1/wishlist/{product}` | sanctum | - | WishlistController@destroy |
 
+## Admin: attention-counts
+
+| Method | Path | Access | Permission | Controller action |
+|---|---|---|---|---|
+| GET | `/api/v1/admin/attention-counts` | sanctum | staff only; each count checks its own permission | AttentionController@index |
+
 ## Admin: attributes
 
 | Method | Path | Access | Permission | Controller action |
