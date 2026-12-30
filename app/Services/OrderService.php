@@ -131,6 +131,10 @@ class OrderService
                 $this->closeUnpaidReturnLocked($order, $staff);
             }
 
+            if ($newStatus === 'returned') {
+                ReturnRequestService::closeLocked($order, $staff);
+            }
+
             // NOTIFY the customer: "Your order is now shipped" (also covers the shipping updates)
             $order->user->notify(new OrderStatusChanged($order, $newStatus));
 
@@ -375,6 +379,7 @@ class OrderService
         'payments.refund.createdBy',
         'payments.refund.completedBy',
         'loyaltyTransactions',
+        'returnRequest.decidedBy',
     ];
 
     // Everything the admin screens need to show one order

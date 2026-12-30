@@ -299,6 +299,7 @@ class CleanTestData extends Command
             // Orders and everything attached to them
             'payment_events' => fn () => $table('payment_events')->whereIn('payment_id', $payments),
             'refunds' => fn () => $table('refunds')->whereIn('order_id', $orders),
+            'return_requests' => fn () => $table('return_requests')->whereIn('order_id', $orders),
             'payments' => fn () => $table('payments')->whereIn('order_id', $orders),
             'coupon_usages' => fn () => $table('coupon_usages')->where(fn (Builder $q) => $q
                 ->whereIn('order_id', $orders)->orWhereIn('user_id', $users)->orWhereIn('coupon_id', array_keys(self::COUPONS))),

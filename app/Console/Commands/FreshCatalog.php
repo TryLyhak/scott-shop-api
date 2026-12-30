@@ -38,7 +38,7 @@ class FreshCatalog extends Command
 
     /** Emptied in this order (children first, so no foreign key blocks a delete) */
     public const TABLES = [
-        'payment_events', 'refunds', 'payments', 'coupon_usages', 'order_status_histories', 'order_items', 'orders',
+        'payment_events', 'refunds', 'return_requests', 'payments', 'coupon_usages', 'order_status_histories', 'order_items', 'orders',
         'loyalty_transactions', 'notifications', 'stock_movements', 'reviews', 'wishlist_items', 'cart_items',
         'product_comparisons', 'recently_viewed_products', 'flash_sale_products', 'flash_sales',
         'product_variant_values', 'product_variants', 'product_specs', 'product_images', 'products',

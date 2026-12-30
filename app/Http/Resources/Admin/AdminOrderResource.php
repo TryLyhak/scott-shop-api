@@ -106,6 +106,17 @@ class AdminOrderResource extends JsonResource
                     && RefundService::plan($this->resource) !== null,
                 'refund' => $payment->refund ? (new AdminRefundResource($payment->refund))->resolve() : null,
             ])->values()),
+            // The customer's question to send this order back, and the answer (null = never asked)
+            'return_request' => $this->whenLoaded('returnRequest', fn () => [
+                'reason' => $this->returnRequest->reason,
+                'note' => $this->returnRequest->note,
+                'status' => $this->returnRequest->status,
+                'staff_message' => $this->returnRequest->staff_message,
+                'created_at' => $this->returnRequest->created_at,
+                'decided_at' => $this->returnRequest->decided_at,
+                // Only on the order page (the list does not load the names)
+                'decided_by' => $this->returnRequest->relationLoaded('decidedBy') ? $this->returnRequest->decidedBy?->name : null,
+            ]),
             'created_at' => $this->created_at,
         ];
     }

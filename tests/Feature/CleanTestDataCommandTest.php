@@ -28,7 +28,7 @@ class CleanTestDataCommandTest extends TestCase
         'promotional_banners', 'notifications', 'personal_access_tokens', 'addresses', 'carts', 'cart_items',
         'audit_logs', 'stock_movements', 'loyalty_accounts', 'loyalty_transactions', 'reviews', 'messages',
         'conversations', 'wishlists', 'wishlist_items', 'product_comparisons', 'recently_viewed_products', 'refunds',
-        'payment_events', 'product_specs', 'product_variant_values', 'password_reset_tokens',
+        'return_requests', 'payment_events', 'product_specs', 'product_variant_values', 'password_reset_tokens',
     ];
 
     // A user with a fixed id and one role (ids matter: the command's lists are ids)

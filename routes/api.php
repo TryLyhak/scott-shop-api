@@ -105,6 +105,10 @@ Route::prefix('v1')->group(function () {
         Route::post('/orders/{order}/cancel', [OrderController::class, 'cancel'])
             ->whereNumber('order')
             ->middleware('throttle:order-cancel');
+        // The customer asks to send a delivered order back (staff decide)
+        Route::post('/orders/{order}/return-request', [OrderController::class, 'requestReturn'])
+            ->whereNumber('order')
+            ->middleware('throttle:return-request');
         Route::get('/delivery/quote', [DeliveryController::class, 'quote'])->middleware('throttle:delivery-quote');
         Route::get('/addresses', [AddressController::class, 'index']);
         Route::post('/addresses', [AddressController::class, 'store']);
@@ -237,6 +241,10 @@ Route::prefix('v1')->group(function () {
             ->middleware('permission:orders.view')
             ->whereNumber('order');
         Route::patch('/orders/{order}/status', [AdminOrderController::class, 'updateStatus'])
+            ->middleware('permission:orders.update_status')
+            ->whereNumber('order');
+        // Approve or refuse a customer's return request (the refund itself needs payments.refund)
+        Route::patch('/orders/{order}/return-request', [AdminOrderController::class, 'answerReturn'])
             ->middleware('permission:orders.update_status')
             ->whereNumber('order');
         Route::post('/orders/{order}/payments/cod', [AdminOrderController::class, 'recordCodPayment'])

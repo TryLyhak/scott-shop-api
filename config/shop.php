@@ -14,6 +14,10 @@ return [
     // Cambodia has no daylight saving, so it is always UTC+7.
     'timezone' => 'Asia/Phnom_Penh',
 
+    // How many days after the delivery a customer can ask to return an order.
+    // The help page names this number too: help.returns.policy in the web app's public/i18n/en.json and km.json
+    'return_days' => 7,
+
     // Cambodia's capital and provinces: addresses and delivery zones use these exact names
     'provinces' => [
         'Phnom Penh', 'Banteay Meanchey', 'Battambang', 'Kampong Cham', 'Kampong Chhnang',

@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\Payment;
+use App\Services\ReturnRequestService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -99,6 +100,17 @@ class OrderResource extends JsonResource
                     'refunded_at' => $payment->refund->completed_at,
                 ] : null,
             ])->values()),
+            // Sending the order back (only on one order's page): may the customer ask now, until when
+            // (null = not delivered), and what they asked. Staff names are never shown.
+            'can_request_return' => $this->when($this->resource->relationLoaded('returnRequest'), fn () => ReturnRequestService::canAsk($this->resource)),
+            'return_until' => $this->when($this->resource->relationLoaded('returnRequest'), fn () => ReturnRequestService::deadline($this->resource)),
+            'return_request' => $this->whenLoaded('returnRequest', fn () => [
+                'reason' => $this->returnRequest->reason,
+                'note' => $this->returnRequest->note,
+                'status' => $this->returnRequest->status,
+                'staff_message' => $this->returnRequest->staff_message,
+                'created_at' => $this->returnRequest->created_at,
+            ]),
             'created_at' => $this->created_at,
         ];
     }

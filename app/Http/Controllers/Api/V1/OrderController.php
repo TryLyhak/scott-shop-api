@@ -3,14 +3,19 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\StoreReturnRequest;
 use App\Http\Resources\OrderResource;
 use App\Services\OrderService;
+use App\Services\ReturnRequestService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class OrderController extends Controller
 {
+    // Everything one order's page shows
+    private const DETAILS = [self::ITEMS, 'statusHistories', 'payments.refund', 'loyaltyTransactions', 'returnRequest'];
+
     // The items with their product, and what decides if the shop still shows it (for the product links)
     private const ITEMS = 'items.product.category.parent';
 
@@ -33,7 +38,7 @@ class OrderController extends Controller
     {
         // Only among the customer's own orders. Anyone else's gives a 404.
         $record = $request->user()->orders()
-            ->with([self::ITEMS, 'statusHistories', 'payments.refund', 'loyaltyTransactions'])
+            ->with(self::DETAILS)
             ->findOrFail($order);
 
         return new OrderResource($record);
@@ -48,5 +53,17 @@ class OrderController extends Controller
             'message' => __('shop.order.cancelled'),
             'data' => new OrderResource($cancelled->load(self::ITEMS)),
         ]);
+    }
+
+    // POST /api/v1/orders/{order}/return-request  (needs a login)
+    public function requestReturn(StoreReturnRequest $request, ReturnRequestService $returns, int $order): JsonResponse
+    {
+        $data = $request->validated();
+        $record = $returns->ask($request->user(), $order, $data['reason'], $data['note'] ?? null);
+
+        return response()->json([
+            'message' => __('shop.return.sent'),
+            'data' => new OrderResource($record->load(self::DETAILS)),
+        ], 201);
     }
 }

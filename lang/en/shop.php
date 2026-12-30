@@ -85,6 +85,16 @@ return [
         'payment_under_review' => 'We received a payment for this order and are checking it, so it cannot be cancelled now. Please contact us.',
     ],
 
+    'return' => [
+        'sent' => 'Return request sent',
+        'already_asked' => 'You already asked to return this order.',
+        'not_delivered' => 'You can ask for a return only after the order has been delivered.',
+        'too_late' => 'You can ask for a return only within :days days after the delivery. Please contact us.',
+        'note_required' => 'Please tell us what is wrong.',
+        'nothing_to_answer' => 'This return request was already answered. Reload the page.',
+        'answered' => 'Answer sent to the customer.',
+    ],
+
     'payment' => [
         'confirmed' => 'Payment confirmed',
         'already_processed' => 'Payment was already processed',

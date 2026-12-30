@@ -28,7 +28,7 @@ class FreshCatalogCommandTest extends TestCase
         'delivery_zone_provinces', 'roles', 'permissions', 'conversations', 'messages', 'carts', 'wishlists', 'loyalty_accounts'];
 
     /** The tables the command empties */
-    private const EMPTIED = ['payment_events', 'refunds', 'payments', 'coupon_usages', 'order_status_histories', 'order_items',
+    private const EMPTIED = ['payment_events', 'refunds', 'return_requests', 'payments', 'coupon_usages', 'order_status_histories', 'order_items',
         'orders', 'loyalty_transactions', 'notifications', 'stock_movements', 'reviews', 'wishlist_items', 'cart_items',
         'product_comparisons', 'recently_viewed_products', 'flash_sale_products', 'flash_sales', 'product_variant_values',
         'product_variants', 'product_specs', 'product_images', 'products'];
@@ -83,7 +83,8 @@ class FreshCatalogCommandTest extends TestCase
         $product->images()->create(['path' => $this->oldPicture, 'is_main' => true, 'sort_order' => 0]);
         $product->specs()->create(['name' => 'Colour', 'value' => 'Red', 'sort_order' => 0]);
 
-        $this->placeOrder($this->customer, $product); // order, items, payment, history, stock movement
+        $order = $this->placeOrder($this->customer, $product); // order, items, payment, history, stock movement
+        $order->returnRequest()->create(['reason' => 'damaged']);
 
         DB::table('reviews')->insert(['product_id' => $product->id, 'user_id' => $this->customer->id, 'rating' => 5, 'status' => 'approved', 'created_at' => now(), 'updated_at' => now()]);
         $wishlistId = DB::table('wishlists')->insertGetId(['user_id' => $this->customer->id, 'created_at' => now(), 'updated_at' => now()]);
@@ -136,7 +137,7 @@ class FreshCatalogCommandTest extends TestCase
         foreach (self::KEPT as $table) {
             $this->assertSame($before[$table], DB::table($table)->count(), "{$table} is kept");
         }
-        foreach (['payment_events', 'refunds', 'payments', 'coupon_usages', 'order_status_histories', 'order_items', 'orders',
+        foreach (['payment_events', 'refunds', 'return_requests', 'payments', 'coupon_usages', 'order_status_histories', 'order_items', 'orders',
             'loyalty_transactions', 'notifications', 'reviews', 'wishlist_items', 'cart_items', 'product_comparisons',
             'recently_viewed_products', 'flash_sale_products', 'flash_sales', 'product_images'] as $table) {
             $this->assertSame(0, DB::table($table)->count(), "{$table} is emptied");

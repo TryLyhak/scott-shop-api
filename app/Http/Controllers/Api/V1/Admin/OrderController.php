@@ -4,11 +4,13 @@ namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\AdminOrderIndexRequest;
+use App\Http\Requests\Admin\AnswerReturnRequest;
 use App\Http\Requests\Admin\RecordCodPaymentRequest;
 use App\Http\Requests\Admin\UpdateOrderStatusRequest;
 use App\Http\Resources\Admin\AdminOrderResource;
 use App\Models\Order;
 use App\Services\OrderService;
+use App\Services\ReturnRequestService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Carbon;
@@ -21,7 +23,7 @@ class OrderController extends Controller
         $filters = $request->validated();
 
         // The customer is loaded once for all rows, and the items are only counted
-        $query = Order::query()->with('user')->withCount('items');
+        $query = Order::query()->with(['user', 'returnRequest'])->withCount('items');
 
         if (! empty($filters['search'])) {
             $search = $filters['search'];
@@ -40,6 +42,11 @@ class OrderController extends Controller
             if (! empty($filters[$column])) {
                 $query->where($column, $filters[$column]);
             }
+        }
+
+        // return_request=requested: they wait for an answer. approved: the goods are on their way back.
+        if (! empty($filters['return_request'])) {
+            $query->withOpenReturn($filters['return_request']);
         }
 
         // attention=1: exactly the orders counted by the badge in the admin menu
@@ -90,6 +97,18 @@ class OrderController extends Controller
 
         return response()->json([
             'message' => 'Order status updated',
+            'data' => new AdminOrderResource($updated),
+        ]);
+    }
+
+    // PATCH /api/v1/admin/orders/{order}/return-request  (needs orders.update_status)
+    public function answerReturn(AnswerReturnRequest $request, ReturnRequestService $returns, int $order): JsonResponse
+    {
+        $data = $request->validated();
+        $updated = $returns->answer($request->user(), $order, $data['decision'], $data['message']);
+
+        return response()->json([
+            'message' => __('shop.return.answered'),
             'data' => new AdminOrderResource($updated),
         ]);
     }

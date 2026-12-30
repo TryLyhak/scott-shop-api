@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Str;
 
 class Order extends Model
@@ -86,17 +87,32 @@ class Order extends Model
     }
 
     /**
-     * New orders the staff can start on now: still "pending", and Cash on Delivery or already paid.
-     * An unpaid online order is left out: it waits for the customer (see OrderService::changeStatus).
+     * Orders that wait for the staff:
+     *  - new ones they can start on now: still "pending", and Cash on Delivery or already paid.
+     *    An unpaid online order is left out: it waits for the customer (see OrderService::changeStatus);
+     *  - delivered ones the customer asks to return, until somebody answers.
      *
      * @param  Builder<Order>  $query
      */
     public function scopeNeedsAttention(Builder $query): void
     {
         // The "or" stays inside its own brackets, so it can be combined with other filters
-        $query->where('status', 'pending')->where(fn (Builder $either) => $either
-            ->where('payment_method', 'cod')
-            ->orWhere('payment_status', 'paid'));
+        $query->where(fn (Builder $any) => $any
+            ->where(fn (Builder $new) => $new->where('status', 'pending')->where(fn (Builder $either) => $either
+                ->where('payment_method', 'cod')
+                ->orWhere('payment_status', 'paid')))
+            ->orWhere(fn (Builder $return) => $return->withOpenReturn('requested')));
+    }
+
+    /**
+     * Orders the customer still has, with a return request that is "requested" or "approved".
+     *
+     * @param  Builder<Order>  $query
+     */
+    public function scopeWithOpenReturn(Builder $query, string $status): void
+    {
+        $query->where('status', 'delivered')
+            ->whereHas('returnRequest', fn (Builder $request) => $request->where('status', $status));
     }
 
     public function user(): BelongsTo
@@ -124,6 +140,12 @@ class Order extends Model
     public function refunds(): HasMany
     {
         return $this->hasMany(Refund::class);
+    }
+
+    // The customer's question to send this order back (at most one)
+    public function returnRequest(): HasOne
+    {
+        return $this->hasOne(ReturnRequest::class);
     }
 
     // The points rows of this order (earned, redeemed, refunded, reversed)

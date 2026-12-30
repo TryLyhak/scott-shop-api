@@ -151,6 +151,10 @@ class RefundService
                 ]);
             }
 
+            if ($order->status === 'returned') {
+                ReturnRequestService::closeLocked($order, $staff);
+            }
+
             // A full refund: the coupon can be used again, the points used come back,
             // and points the order earned are taken back (all three are safe to run twice)
             app(CouponService::class)->release($order);
