@@ -40,6 +40,44 @@ class OrderTest extends TestCase
             ->assertJsonCount(1, 'data.payments');
     }
 
+    public function test_an_order_item_links_to_its_product_only_while_the_shop_shows_it(): void
+    {
+        $customer = $this->makeCustomer();
+        $product = $this->makeProduct();
+        $order = $this->placeOrder($customer, $product);
+        $url = "/api/v1/orders/{$order->id}";
+
+        Sanctum::actingAs($customer);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.items.0.product_slug', $product->slug);
+
+        // Sold out: the product page still opens
+        $product->update(['stock_quantity' => 0]);
+        $this->getJson($url)->assertJsonPath('data.items.0.product_slug', $product->slug);
+
+        // Archived: no link, but the item stays in the order
+        $product->update(['status' => 'archived']);
+        $this->getJson($url)
+            ->assertJsonPath('data.items.0.product_slug', null)
+            ->assertJsonPath('data.items.0.product_name', $product->name);
+
+        // Its category is hidden from the shop: no link either
+        $product->update(['status' => 'active']);
+        $product->category->update(['is_active' => false]);
+        $this->getJson($url)->assertJsonPath('data.items.0.product_slug', null);
+    }
+
+    public function test_the_product_link_is_still_there_after_the_customer_cancels(): void
+    {
+        $customer = $this->makeCustomer();
+        $product = $this->makeProduct();
+        $order = $this->placeOrder($customer, $product);
+
+        Sanctum::actingAs($customer);
+        $this->postJson("/api/v1/orders/{$order->id}/cancel")
+            ->assertOk()
+            ->assertJsonPath('data.items.0.product_slug', $product->slug);
+    }
+
     public function test_a_customer_cannot_see_or_cancel_the_order_of_another_customer(): void
     {
         $owner = $this->makeCustomer();

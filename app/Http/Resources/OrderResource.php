@@ -46,6 +46,11 @@ class OrderResource extends JsonResource
             'items' => $this->whenLoaded('items', fn () => $this->items->map(fn ($item) => [
                 'id' => $item->id,
                 'product_id' => $item->product_id,
+                // For the link to the product page: only on one order's page (the list does not load the
+                // products), and null when the shop no longer shows the product
+                'product_slug' => $item->relationLoaded('product') && $item->product?->isVisibleInShop()
+                    ? $item->product->slug
+                    : null,
                 'product_name' => $item->product_name,
                 'product_sku' => $item->product_sku,
                 'variant_id' => $item->variant_id,

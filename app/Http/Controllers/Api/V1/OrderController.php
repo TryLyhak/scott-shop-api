@@ -11,6 +11,9 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class OrderController extends Controller
 {
+    // The items with their product, and what decides if the shop still shows it (for the product links)
+    private const ITEMS = 'items.product.category.parent';
+
     // GET /api/v1/orders  (needs a login): the customer's own orders, newest first
     public function index(Request $request): AnonymousResourceCollection
     {
@@ -30,7 +33,7 @@ class OrderController extends Controller
     {
         // Only among the customer's own orders. Anyone else's gives a 404.
         $record = $request->user()->orders()
-            ->with(['items', 'statusHistories', 'payments.refund', 'loyaltyTransactions'])
+            ->with([self::ITEMS, 'statusHistories', 'payments.refund', 'loyaltyTransactions'])
             ->findOrFail($order);
 
         return new OrderResource($record);
@@ -43,7 +46,7 @@ class OrderController extends Controller
 
         return response()->json([
             'message' => __('shop.order.cancelled'),
-            'data' => new OrderResource($cancelled),
+            'data' => new OrderResource($cancelled->load(self::ITEMS)),
         ]);
     }
 }
